@@ -51,10 +51,16 @@ vm.runInContext(
 
 const card = new Card();
 card._hass = {
-  connection: { subscribeEvents: () => () => {} },
+  connection: {
+    subscribeEvents: () => {
+      card._subscribeCalls += 1;
+      return () => {};
+    },
+  },
   states: {},
-  user: { id: "parent" },
+  user: { id: "parent", is_admin: false },
 };
+card._subscribeCalls = 0;
 card._renderSafely = () => {
   if (!card._bound) card._bind();
 };
@@ -71,3 +77,5 @@ for (const eventName of ["click", "submit", "change"]) {
     `${eventName} listener was registered more than once after reconnect`,
   );
 }
+
+assert.equal(card._subscribeCalls, 0);

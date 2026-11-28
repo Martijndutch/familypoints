@@ -61,6 +61,7 @@ class FamilyPointsCard extends HTMLElement {
   }
 
   _subscribe() {
+    if (!this._hass?.user?.is_admin) return;
     const connection = this._hass?.connection;
     if (!connection || this._subscriptions.length) return;
     try {
