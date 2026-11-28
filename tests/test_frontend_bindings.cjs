@@ -85,3 +85,41 @@ for (const eventName of ["click", "submit", "change"]) {
 }
 
 assert.equal(card._subscribeCalls, 0);
+
+card._hass.states = {
+  "sensor.familypoints_full": {
+    entity_id: "sensor.familypoints_full",
+    attributes: {
+      familypoints_data: {
+        task_instances: [
+          {
+            instance_id: "task-1",
+            titel: "Vuilnis",
+            status: "wacht_op_goedkeuring",
+            toegewezen_user_ids: ["olivier"],
+            uitgevoerd_door_user_id: "olivier",
+          },
+        ],
+      },
+    },
+  },
+  "sensor.familypoints_pending": {
+    entity_id: "sensor.familypoints_pending",
+    attributes: {
+      taken: [
+        {
+          instance_id: "task-1",
+          titel: "Vuilnis",
+          uitgevoerd_door_user_id: "olivier",
+        },
+      ],
+    },
+  },
+};
+const mergedTask = card._readData().task_instances[0];
+assert.equal(
+  mergedTask.status,
+  "wacht_op_goedkeuring",
+  "compact approval attributes must not overwrite complete task data",
+);
+assert.deepEqual(mergedTask.toegewezen_user_ids, ["olivier"]);

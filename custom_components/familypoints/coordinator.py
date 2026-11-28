@@ -34,7 +34,6 @@ from .const import (
     REPEAT_INTERVAL,
     REPEAT_ONCE,
     REPEAT_WEEKLY,
-    ROLE_CHILD,
     ROLE_PARENT,
     TASK_APPROVED,
     TASK_EXPIRED,
@@ -724,7 +723,7 @@ class FamilyPointsCoordinator(DataUpdateCoordinator[FamilyPointsData]):
                 template.toegewezen_user_ids = [
                     member.ha_user_id
                     for member in self.model.members.values()
-                    if member.actief and member.rol == ROLE_CHILD
+                    if member.actief
                 ]
             if (
                 template.toewijzingsmodus == ASSIGNMENT_INDIVIDUAL
@@ -740,7 +739,7 @@ class FamilyPointsCoordinator(DataUpdateCoordinator[FamilyPointsData]):
             ]
             if invalid or not template.titel or not template.toegewezen_user_ids:
                 raise HomeAssistantError(
-                    "Taaksjabloon bevat ongeldige leden, geen kinderen of geen titel"
+                    "Taaksjabloon bevat ongeldige gezinsleden, geen deelnemers of geen titel"
                 )
             self.model.task_templates[template_id] = template
             synced = self._sync_open_tasks_from_template(template, dt_util.now())

@@ -118,7 +118,7 @@ class FamilyPointsCard extends HTMLElement {
     const aliases = {
       members: ["members", "gezinsleden", "leden"],
       task_templates: ["task_templates", "templates", "taaksjablonen", "tasks_templates"],
-      task_instances: ["task_instances", "instances", "taken", "tasks"],
+      task_instances: ["task_instances", "instances"],
       rewards: ["rewards", "beloningen"],
       reward_claims: ["reward_claims", "claims", "inwisselingen"],
       ledger: ["ledger", "logboek"],
@@ -830,8 +830,8 @@ class FamilyPointsCard extends HTMLElement {
     const rewards = (this._data?.rewards || []).filter(
       (reward) => reward.actief !== false,
     );
-    const children = (this._data?.members || []).filter(
-      (member) => member.rol === "kind" && member.actief !== false,
+    const members = (this._data?.members || []).filter(
+      (member) => member.actief !== false,
     );
     return `
       <div class="admin-workspace">
@@ -884,10 +884,10 @@ class FamilyPointsCard extends HTMLElement {
                   <legend>Kies kinderen</legend>
                   <small>Bij “Wie het eerst maalt” zijn alle actieve kinderen automatisch geselecteerd.</small>
                   <div class="member-picker-grid">
-                    ${children.map((member) => `
+                    ${members.map((member) => `
                       <label>
                         <input type="checkbox" name="toegewezen_user_ids" value="${this._attr(member.ha_user_id)}">
-                        <span><ha-icon icon="mdi:account"></ha-icon>${this._escape(member.weergavenaam)}</span>
+                        <span><ha-icon icon="${member.rol === "ouder" ? "mdi:account-tie" : "mdi:account"}"></ha-icon>${this._escape(member.weergavenaam)}${member.rol === "ouder" ? " · Ouder" : ""}</span>
                       </label>`).join("")}
                   </div>
                 </fieldset>
@@ -964,7 +964,7 @@ class FamilyPointsCard extends HTMLElement {
             <label class="plain-field"><span>Zichtbaar voor</span>
               <select name="zichtbaar_voor_user_ids" multiple size="4">
                 <option value="all">Alle gezinsleden</option>
-                ${children.map((member) => `<option value="${this._attr(member.ha_user_id)}">${this._escape(member.weergavenaam)}</option>`).join("")}
+                ${members.map((member) => `<option value="${this._attr(member.ha_user_id)}">${this._escape(member.weergavenaam)}</option>`).join("")}
               </select>
               <small>Niets kiezen betekent zichtbaar voor iedereen.</small>
             </label>
