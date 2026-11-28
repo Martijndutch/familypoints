@@ -776,8 +776,12 @@ class FamilyPointsCard extends HTMLElement {
   }
 
   _renderContentAdmin() {
-    const templates = this._data?.task_templates || [];
-    const rewards = this._data?.rewards || [];
+    const templates = (this._data?.task_templates || []).filter(
+      (template) => template.actief !== false,
+    );
+    const rewards = (this._data?.rewards || []).filter(
+      (reward) => reward.actief !== false,
+    );
     const children = (this._data?.members || []).filter(
       (member) => member.rol === "kind" && member.actief !== false,
     );
