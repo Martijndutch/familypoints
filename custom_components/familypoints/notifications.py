@@ -27,12 +27,14 @@ from .const import (
     WEEKDAYS,
 )
 from .upload import async_setup_upload_endpoint
+from .picnic import async_setup_picnic_endpoint
 
 _LOGGER = logging.getLogger(__name__)
 
 SERVICE_TASK_REPORT = "taak_afmelden"
 SERVICE_TASK_APPROVE = "taak_goedkeuren"
 SERVICE_TASK_REJECT = "taak_afkeuren"
+SERVICE_TASK_REACTIVATE = "taak_opnieuw_activeren"
 ACTION_EVENT = "mobile_app_notification_action"
 ACTION_PATTERN = re.compile(r"^FP_(APPROVE|REJECT|FULFILL):([A-Za-z0-9_-]{1,128})$")
 NOTIFY_SERVICE = re.compile(r"^[a-z0-9_]+$")
@@ -63,6 +65,7 @@ SCHEMAS = {
             vol.Optional("reden", default=""): cv.string,
         }
     ),
+    SERVICE_TASK_REACTIVATE: vol.Schema({vol.Required("instance_id"): cv.string}),
     "punten_aanpassen": vol.Schema(
         {
             vol.Required("ha_user_id"): cv.string,
@@ -167,6 +170,9 @@ class FamilyPointsServices:
             await self._method(
                 "async_reject_task", data["instance_id"], user_id, data["reden"]
             )
+        elif service == SERVICE_TASK_REACTIVATE:
+            self.require_parent(user_id)
+            await self._method("async_reactivate_task", data["instance_id"], user_id)
         elif service == "punten_aanpassen":
             self.require_parent(user_id)
             await self._method(
@@ -298,6 +304,7 @@ async def async_setup_services(hass: HomeAssistant, coordinator: Any) -> Any:
         )
     coordinator.familypoints_notifications = handlers
     await async_setup_upload_endpoint(hass, coordinator)
+    await async_setup_picnic_endpoint(hass, coordinator)
     return hass.bus.async_listen(ACTION_EVENT, handlers.async_action)
 
 

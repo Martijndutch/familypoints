@@ -74,6 +74,69 @@ def run(coro):
 
 
 class TestAuthorizationAndTaskLifecycle:
+    def test_reactivate_approved_task_preserves_points_and_history(self, hass):
+        coordinator = make_coordinator(hass)
+        coordinator.model.task_templates["template-1"] = TaskTemplate(
+            "template-1", "Kamer opruimen", punten=10, goedkeuring_vereist=True
+        )
+        coordinator.model.task_instances["task-1"] = task()
+        run(coordinator.async_submit_task("task-1", "child-a"))
+        run(coordinator.async_approve_task("task-1", "parent"))
+        original = coordinator.model.task_instances["task-1"].to_dict()
+        ledger = [entry.to_dict() for entry in coordinator.model.ledger]
+
+        with pytest.raises(Exception, match="Alleen een ouder"):
+            run(coordinator.async_reactivate_task("task-1", "child-a"))
+        new_task = run(coordinator.async_reactivate_task("task-1", "parent"))
+        assert new_task["instance_id"] != "task-1"
+        assert new_task["status"] == TASK_OPEN
+        assert new_task["template_id"] == "template-1"
+        assert new_task["toegewezen_user_ids"] == ["child-a", "child-b"]
+        assert new_task["afgemeld_op"] is None
+        assert coordinator.model.task_instances["task-1"].to_dict() == original
+        assert coordinator.model.members["child-a"].punten_saldo == 10
+        assert [entry.to_dict() for entry in coordinator.model.ledger] == ledger
+        with pytest.raises(Exception, match="al open"):
+            run(coordinator.async_reactivate_task("task-1", "parent"))
+
+        run(coordinator.async_submit_task(new_task["instance_id"], "child-b"))
+        run(coordinator.async_approve_task(new_task["instance_id"], "parent"))
+        assert coordinator.model.members["child-a"].punten_saldo == 10
+        assert coordinator.model.members["child-b"].punten_saldo == 10
+        assert len(coordinator.model.ledger) == 2
+
+    def test_reactivate_rejects_nonapproved_and_missing_active_assignments(self, hass):
+        coordinator = make_coordinator(hass)
+        coordinator.model.task_templates["template-1"] = TaskTemplate(
+            "template-1", "Kamer opruimen"
+        )
+        coordinator.model.task_instances["task-1"] = task()
+        with pytest.raises(Exception, match="goedgekeurde"):
+            run(coordinator.async_reactivate_task("task-1", "parent"))
+        coordinator.model.task_instances["task-1"].status = TASK_APPROVED
+        coordinator.model.members["child-a"].actief = False
+        coordinator.model.members["child-b"].actief = False
+        with pytest.raises(Exception, match="actieve"):
+            run(coordinator.async_reactivate_task("task-1", "parent"))
+
+    def test_concurrent_reactivation_creates_only_one_task(self, hass):
+        coordinator = make_coordinator(hass)
+        coordinator.model.task_templates["template-1"] = TaskTemplate(
+            "template-1", "Kamer opruimen"
+        )
+        coordinator.model.task_instances["task-1"] = task(status=TASK_APPROVED)
+
+        async def race():
+            return await asyncio.gather(
+                coordinator.async_reactivate_task("task-1", "parent"),
+                coordinator.async_reactivate_task("task-1", "parent"),
+                return_exceptions=True,
+            )
+
+        results = run(race())
+        assert sum(not isinstance(result, Exception) for result in results) == 1
+        assert sum(item.status == TASK_OPEN for item in coordinator.model.task_instances.values()) == 1
+
     def test_require_parent_and_active_member(self, hass):
         coordinator = make_coordinator(hass)
         coordinator.model.members["parent"].actief = False

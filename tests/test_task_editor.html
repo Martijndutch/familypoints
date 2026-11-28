@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <title>FamilyPoints taakeditor browsertest</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="../custom_components/familypoints/www/familypoints-card.js"></script>
+</head>
+<body>
+  <pre id="result">RUNNING</pre>
+  <script>
+    // Browsertest voor de FamilyPoints Lovelace-taakeditor. Laatst gewijzigd: 2026-11-28.
+    (async () => {
+      const assert = (condition, message) => {
+        if (!condition) throw new Error(message);
+      };
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const calls = [];
+      let finishSave;
+      const data = {
+        members: {
+          parent: { ha_user_id: "parent", weergavenaam: "Ouder", rol: "ouder" },
+          child: { ha_user_id: "child", weergavenaam: "Kind", rol: "kind" },
+        },
+        task_instances: {}, task_templates: {}, rewards: {}, reward_claims: {}, ledger: {},
+      };
+      const hass = {
+        user: { id: "parent", is_admin: false },
+        services: { familypoints: { taak_opnieuw_activeren: {} } },
+        states: {
+          "sensor.familypoints_test": {
+            entity_id: "sensor.familypoints_test",
+            attributes: { familypoints_data: data },
+          },
+        },
+        callWS: async () => ({ items: [] }),
+        callService: async (domain, service, payload) => {
+          calls.push({ domain, service, payload });
+          await new Promise((resolve) => { finishSave = resolve; });
+        },
+      };
+      try {
+        const card = document.createElement("familypoints-card");
+        card.setConfig({});
+        document.body.append(card);
+        card.hass = hass;
+        card._tab = "beheer";
+        card._adminTab = "inhoud";
+        card._render();
+        const root = card.shadowRoot;
+        root.querySelector('[data-action="new-template"]').click();
+        const form = root.querySelector('form[data-form="template"]');
+        assert(form, "Nieuwe taak opent de taakeditor");
+        assert(form.scrollWidth <= form.clientWidth + 1, "Taakeditor past binnen het scherm");
+        const title = form.elements.namedItem("titel");
+        title.value = "De tafel dekken";
+        title.dispatchEvent(new Event("input", { bubbles: true }));
+        const child = form.querySelector('input[name="toegewezen_user_ids"][value="child"]');
+        child.click();
+        assert(child.checked, "Gezinslid selecteren werkt");
+        title.focus();
+        card.hass = { ...hass };
+        assert(root.activeElement === title, "Focus blijft behouden bij een update");
+        title.blur();
+        await wait(100);
+        card.hass = { ...hass };
+        assert(root.querySelector('form[data-form="template"]') === form, "Editor wordt niet vervangen");
+        assert(title.value === "De tafel dekken" && child.checked, "Invoer blijft behouden na focusverlies en updates");
+
+        const repeat = form.elements.namedItem("herhaling_type");
+        repeat.value = "wekelijks";
+        repeat.dispatchEvent(new Event("change", { bubbles: true }));
+        assert(form.querySelector(".template-options").open, "Planning wordt zichtbaar bij wekelijkse herhaling");
+        const save = form.querySelector('[data-action="save-template"]');
+        save.click();
+        await wait(20);
+        assert(calls.length === 0, "Wekelijkse taak zonder dag wordt niet opgeslagen");
+        assert(form.querySelector(".save-status").textContent.includes("dag"), "Validatiefout wordt in de editor getoond");
+        form.querySelector('input[name="herhaling_dagen"][value="mon"]').click();
+        save.click();
+        save.click();
+        await wait(20);
+        assert(calls.length === 1 && save.disabled, "Dubbel opslaan wordt voorkomen");
+        assert(calls[0].service === "taak_sjabloon_opslaan", "Bestaande service wordt gebruikt");
+        assert(calls[0].payload.titel === "De tafel dekken", "Titel wordt doorgegeven");
+        assert(calls[0].payload.toegewezen_user_ids[0] === "child", "Gezinslid wordt doorgegeven");
+        assert(calls[0].payload.herhaling.dagen[0] === "mon", "Herhalingsdag wordt doorgegeven");
+        const description = form.elements.namedItem("beschrijving");
+        description.value = "Nog een wijziging";
+        description.dispatchEvent(new Event("input", { bubbles: true }));
+        finishSave();
+        await wait(350);
+        assert(root.querySelector('form[data-form="template"]') === form, "Editor blijft staan na opslaan");
+        assert(title.value === "De tafel dekken", "Titel blijft staan na opslaan");
+        assert(form.elements.namedItem("template_id").value, "Opslaan koppelt het sjabloon aan de editor");
+        assert(form.querySelector(".save-status").textContent.includes("opgeslagen"), "Opslaan geeft feedback");
+        assert(card._templateChanged, "Wijzigingen tijdens opslaan blijven als niet-opgeslagen gemarkeerd");
+        data.task_templates.saved = {
+          template_id: "saved", titel: "Bestaande taak", punten: 7,
+          toegewezen_user_ids: ["child"], toewijzingsmodus: "individueel",
+          herhaling: { type: "wekelijks", dagen: ["tue"], tijd: "09:00" },
+          goedkeuring_vereist: true,
+        };
+        card._syncData();
+        const originalConfirm = window.confirm;
+        window.confirm = () => true;
+        root.querySelector('[data-action="cancel-template"]').click();
+        window.confirm = originalConfirm;
+        assert(root.querySelector('[data-action="new-template"]'), "Terug toont het overzicht");
+        root.querySelector('[data-action="edit-template"][data-id="saved"]').click();
+        const editForm = root.querySelector('form[data-form="template"]');
+        assert(editForm.elements.namedItem("titel").value === "Bestaande taak", "Bestaande taak wordt ingevuld");
+        assert(editForm.querySelector('input[name="herhaling_dagen"][value="tue"]').checked, "Bestaande herhalingsdag wordt ingevuld");
+        const editTitle = editForm.elements.namedItem("titel");
+        editTitle.value = "Gewijzigde taak";
+        editTitle.dispatchEvent(new Event("input", { bubbles: true }));
+        card.hass.callService = async () => { throw new Error("Opslaan mislukt"); };
+        editForm.querySelector('[data-action="save-template"]').click();
+        await wait(20);
+        assert(root.querySelector('form[data-form="template"]') === editForm, "Editor blijft staan na een fout");
+        assert(editForm.querySelector(".save-status").textContent.includes("Opslaan mislukt"), "Opslagfout is zichtbaar");
+        assert(!editForm.querySelector('[data-action="save-template"]').disabled, "Opslaan kan opnieuw worden geprobeerd");
+        window.confirm = () => false;
+        root.querySelector('[data-action="cancel-template"]').click();
+        assert(root.querySelector('form[data-form="template"]') === editForm, "Niet-opgeslagen wijzigingen blijven na annuleren behouden");
+        window.confirm = () => true;
+        root.querySelector('[data-action="cancel-template"]').click();
+        window.confirm = originalConfirm;
+        assert(root.querySelector('[data-action="new-template"]'), "Na bevestiging sluit de editor");
+
+        data.task_instances.done = {
+          instance_id: "done", titel: "Vuilnis", status: "goedgekeurd",
+          afgemeld_op: new Date().toISOString(), uitgevoerd_door_user_id: "child", punten: 5,
+        };
+        card.hass.callService = async (domain, service, payload) => {
+          calls.push({ domain, service, payload });
+          await new Promise((resolve) => { finishSave = resolve; });
+        };
+        card._syncData();
+        card._adminTab = "afgerond";
+        card._render();
+        const reactivate = root.querySelector('[data-action="reactivate-task"]');
+        assert(reactivate && root.textContent.includes("Vuilnis"), "Afgeronde taak is zichtbaar");
+        reactivate.click();
+        reactivate.click();
+        await wait(20);
+        assert(reactivate.disabled && calls.length === 2, "Dubbel activeren wordt voorkomen");
+        assert(calls[1].service === "taak_opnieuw_activeren" && calls[1].payload.instance_id === "done", "Juiste taak wordt opnieuw geactiveerd");
+        finishSave();
+        await wait(20);
+        assert(!reactivate.disabled, "Knop wordt na de serviceaanroep vrijgegeven");
+
+        card.setConfig({ picnic_entity: "todo.picnicwen_winkelwagen" });
+        card.hass.states["todo.picnicwen_winkelwagen"] = { state: "2" };
+        card._todoItems = [{ uid: "milk", summary: "Melk", status: "needs_action" }];
+        card._tab = "boodschappen";
+        card._render();
+        assert(root.querySelector('[data-action="send-to-picnic"]'), "Een ouder ziet de Picnic-knop bij een boodschap");
+        let results = [];
+        let approvalFailure = false;
+        const approvals = [];
+        card.hass.callApi = async (method, path, payload) => {
+          assert(method === "POST" && payload.entity_id === "todo.picnicwen_winkelwagen", "De juiste winkelwagen wordt gebruikt");
+          if (path === "familypoints/picnic/approve") {
+            approvals.push(payload);
+            if (approvalFailure) throw new Error("Verbinding weg");
+            if (approvals.length === 1) await new Promise((resolve) => { finishSave = resolve; });
+            return { added: true };
+          }
+          assert(path === "familypoints/picnic/search" && payload.query === "Melk", "De juiste boodschap wordt gezocht");
+          return { config_entry_id: "picnic-wen", products: results };
+        };
+        root.querySelector('[data-action="send-to-picnic"]').click();
+        await wait(20);
+        assert(root.textContent.includes("Geen producten gevonden"), "Lege zoekresultaten zijn zichtbaar");
+        root.querySelector('[data-action="cancel-picnic"]').click();
+        assert(calls.length === 2, "Annuleren voegt niets toe aan de winkelwagen");
+        results = [
+          { id: "p1", name: "Melk 1L", unit: "1 liter", price: 129 },
+          { id: "p2", name: "Melk 2L", unit: "2 liter", price: 219 },
+        ];
+        root.querySelector('[data-action="send-to-picnic"]').click();
+        await wait(20);
+        assert(root.querySelectorAll('[data-action="select-picnic-product"]').length === 2, "Alle producten zijn zichtbaar");
+        assert(root.textContent.includes("2 liter") && root.textContent.includes("2,19"), "Hoeveelheid en prijs zijn zichtbaar");
+        assert(root.querySelector('[data-action="approve-picnic"]').disabled, "Toevoegen vereist een expliciete keuze");
+        root.querySelector('[data-action="select-picnic-product"][data-id="p2"]').click();
+        card.hass.callService = async (domain, service, payload) => {
+          calls.push({ domain, service, payload });
+        };
+        const approve = root.querySelector('[data-action="approve-picnic"]');
+        approve.click();
+        root.querySelector('[data-action="approve-picnic"]').click();
+        await wait(20);
+        assert(root.querySelector('[data-action="approve-picnic"]').disabled && approvals.length === 1 && calls.length === 2, "Dubbel toevoegen wordt voorkomen");
+        assert(approvals[0].entity_id === "todo.picnicwen_winkelwagen" && approvals[0].product_id === "p2", "Het gekozen product en de juiste winkelwagen worden gebruikt");
+        finishSave();
+        await wait(20);
+        assert(calls[2].domain === "todo" && calls[2].service === "update_item" && calls[2].payload.status === "completed", "Na toevoegen wordt de boodschap afgevinkt");
+        assert(!root.querySelector('[data-action="approve-picnic"]'), "Keuze sluit na succesvolle goedkeuring");
+
+        card._todoItems = [{ uid: "milk", summary: "Melk", status: "needs_action" }];
+        card._render();
+        root.querySelector('[data-action="send-to-picnic"]').click();
+        await wait(20);
+        root.querySelector('[data-action="select-picnic-product"][data-id="p1"]').click();
+        card.hass.callService = async (domain) => {
+          if (domain === "todo") throw new Error("Afvinken mislukt");
+        };
+        root.querySelector('[data-action="approve-picnic"]').click();
+        await wait(20);
+        assert(root.textContent.includes("Product is toegevoegd aan Picnic") && root.textContent.includes("niet opnieuw"), "Afvinkfout waarschuwt voor dubbele toevoeging");
+        assert(root.querySelector('[data-action="approve-picnic"]').disabled, "Toevoeging kan na afvinkfout niet opnieuw worden gestart");
+        root.querySelector('[data-action="cancel-picnic"]').click();
+
+        card._render();
+        root.querySelector('[data-action="send-to-picnic"]').click();
+        await wait(20);
+        root.querySelector('[data-action="select-picnic-product"][data-id="p1"]').click();
+        approvalFailure = true;
+        root.querySelector('[data-action="approve-picnic"]').click();
+        await wait(20);
+        assert(root.textContent.includes("Controleer de Picnic-winkelwagen"), "Onzekere toevoeging waarschuwt de ouder");
+        root.querySelector('[data-action="cancel-picnic"]').click();
+        card._data.members.find((member) => member.ha_user_id === "parent").rol = "kind";
+        card._render();
+        assert(!root.querySelector('[data-action="send-to-picnic"]'), "Een kind ziet de Picnic-knop niet");
+        window.confirm = originalConfirm;
+
+        document.querySelector("#result").textContent = "PASS: taakeditor, heractivering en Picnic";
+      } catch (error) {
+        document.querySelector("#result").textContent = `FAIL: ${error.stack || error.message}`;
+      }
+    })();
+  </script>
+</body>
+</html>

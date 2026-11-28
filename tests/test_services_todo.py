@@ -151,6 +151,94 @@ def test_first_wins_template_schema_allows_automatic_assignment():
     )
     assert payload.get("toegewezen_user_ids", []) == []
 
+def test_reactivate_service_requires_parent_and_forwards_task(hass):
+    handler = services(hass)
+    calls = []
+
+    async def reactivate(instance_id, user_id):
+        calls.append((instance_id, user_id))
+
+    handler.coordinator.async_reactivate_task = reactivate
+    data = SCHEMAS["taak_opnieuw_activeren"]({"instance_id": "task-1"})
+    call = SimpleNamespace(data=data, context=SimpleNamespace(user_id="child"))
+    with pytest.raises(Exception, match="Alleen een ouder"):
+        run(handler.handle("taak_opnieuw_activeren", call))
+    assert calls == []
+    call.context.user_id = "parent"
+    run(handler.handle("taak_opnieuw_activeren", call))
+    assert calls == [("task-1", "parent")]
+
+def test_picnic_search_requires_parent_and_returns_multiple_products(hass, monkeypatch):
+    from familypoints.picnic import FamilyPointsPicnicApproveView, FamilyPointsPicnicSearchView
+    from homeassistant.helpers import entity_registry
+
+    handler = services(hass)
+    calls = []
+    client = SimpleNamespace(
+        search=lambda term: (
+            calls.append(term)
+            or SimpleNamespace(items=[
+                SimpleNamespace(id="p1", name="Melk 1L", unit_quantity="1 liter", display_price=129),
+                SimpleNamespace(id="p2", name="Melk 2L", unit_quantity="2 liter", display_price=219),
+            ])
+        )
+    )
+    entry = SimpleNamespace(
+        domain="picnic", entry_id="picnic-wen",
+        runtime_data=SimpleNamespace(picnic_api_client=client),
+    )
+    hass.config_entries = SimpleNamespace(async_get_entry=lambda entry_id: entry if entry_id == entry.entry_id else None)
+    monkeypatch.setattr(
+        entity_registry, "async_get",
+        lambda hass: SimpleNamespace(async_get=lambda entity_id: SimpleNamespace(
+            platform="picnic", config_entry_id="picnic-wen"
+        ) if entity_id == "todo.picnicwen_winkelwagen" else None),
+    )
+    view = FamilyPointsPicnicSearchView(hass, handler.coordinator)
+
+    class Request(dict):
+        async def json(self):
+            return self["data"]
+
+    request = Request(
+        hass_user=SimpleNamespace(id="child", is_admin=False, permissions=SimpleNamespace(check_entity=lambda entity, policy: False)),
+        data={"entity_id": "todo.picnicwen_winkelwagen", "query": "melk", "product_id": "p2"},
+    )
+    with pytest.raises(Exception, match="ouder"):
+        run(view.post(request))
+    assert calls == []
+    request["hass_user"].id = "parent"
+    with pytest.raises(Exception, match="Geen toegang"):
+        run(view.post(request))
+    request["hass_user"].permissions.check_entity = lambda entity, policy: policy == "read"
+    result = run(view.post(request)).value
+    assert calls == ["melk"]
+    assert result == {
+        "config_entry_id": "picnic-wen",
+        "products": [
+            {"id": "p1", "name": "Melk 1L", "unit": "1 liter", "price": 129},
+            {"id": "p2", "name": "Melk 2L", "unit": "2 liter", "price": 219},
+        ],
+    }
+    assert hass.services.calls == []
+    client.search = lambda term: SimpleNamespace(items=[])
+    assert run(view.post(request)).value["products"] == []
+    approve = FamilyPointsPicnicApproveView(hass, handler.coordinator)
+    with pytest.raises(Exception, match="Geen toegang"):
+        run(approve.post(request))
+    handler.coordinator.data.members["parent"].actief = False
+    with pytest.raises(Exception, match="ouder"):
+        run(approve.post(request))
+    handler.coordinator.data.members["parent"].actief = True
+    request["hass_user"].permissions.check_entity = lambda entity, policy: True
+    assert run(approve.post(request)).value == {"added": True}
+    assert hass.services.calls == [
+        ("picnic", "add_product", {"config_entry_id": "picnic-wen", "product_id": "p2"})
+    ]
+    request["data"]["entity_id"] = "todo.andere_lijst"
+    with pytest.raises(Exception, match="Ongeldige Picnic"):
+        run(approve.post(request))
+
 
 class MemoryStore:
     def __init__(self, value=None):

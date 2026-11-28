@@ -1,3 +1,4 @@
+// Lovelace-kaart voor FamilyPoints in Home Assistant. Laatst gewijzigd: 2026-11-28.
 class FamilyPointsCard extends HTMLElement {
   static get observedAttributes() {
     return [];
@@ -13,6 +14,7 @@ class FamilyPointsCard extends HTMLElement {
     this._eventData = null;
     this._todoItems = null;
     this._todoLoading = false;
+    this._picnicChoice = null;
     this._subscriptions = [];
     this._busy = new Set();
     this._toast = "";
@@ -21,17 +23,23 @@ class FamilyPointsCard extends HTMLElement {
     this._dirty = false;
     this._bound = false;
     this._templateDraft = null;
+    this._editingTemplate = false;
+    this._templateChanged = false;
+    this._templateSaving = false;
+    this._templateRevision = 0;
   }
 
   setConfig(config = {}) {
+    if (config.picnic_entity && !/^todo\.[a-z0-9_]+$/.test(config.picnic_entity)) {
+      throw new Error("picnic_entity moet een geldige todo-entiteit zijn.");
+    }
     this._config = { title: "FamilyPoints", ...config };
-    if (this._hass) this._render();
+    if (this._hass) this._renderSafely();
   }
 
   set hass(hass) {
     this._hass = hass;
-    this._syncData();
-    this._renderSafely();
+    if (this._syncData()) this._renderSafely();
   }
 
   get hass() {
@@ -84,6 +92,10 @@ class FamilyPointsCard extends HTMLElement {
   _renderSafely() {
     if (!this._hass) return;
     if (!this._bound) this._bind();
+    if (this._editingTemplate) {
+      this._dirty = true;
+      return;
+    }
     const active = this.shadowRoot.activeElement;
     if (
       active &&
@@ -99,6 +111,8 @@ class FamilyPointsCard extends HTMLElement {
   _syncData() {
     this._data = this._readData();
     const signature = JSON.stringify({
+      user: this._hass?.user?.id,
+      admin: this._hass?.user?.is_admin,
       members: this._data.members,
       tasks: this._data.task_instances,
       rewards: this._data.rewards,
@@ -111,7 +125,9 @@ class FamilyPointsCard extends HTMLElement {
     if (signature !== this._lastDataSignature) {
       this._lastDataSignature = signature;
       if (this._todoItems === null) this._refreshTodo();
+      return true;
     }
+    return false;
   }
 
   _readData() {
@@ -314,6 +330,23 @@ class FamilyPointsCard extends HTMLElement {
     return (this._data?.task_instances || []).filter(
       (task) => task.status === "wacht_op_goedkeuring",
     );
+  }
+
+  _completedToday() {
+    const format = new Intl.DateTimeFormat("en-CA", {
+      timeZone: this._hass?.config?.time_zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    const today = format.format(new Date());
+    return (this._data?.task_instances || [])
+      .filter((task) => {
+        const completed = new Date(task.afgemeld_op || task.beoordeeld_op || "");
+        return task.status === "goedgekeurd" && !Number.isNaN(completed.getTime()) &&
+          format.format(completed) === today;
+      })
+      .sort((a, b) => new Date(b.afgemeld_op || b.beoordeeld_op) - new Date(a.afgemeld_op || a.beoordeeld_op));
   }
 
   _openTasksToday() {
@@ -613,12 +646,17 @@ class FamilyPointsCard extends HTMLElement {
   _renderTodo() {
     const items = this._todoItems || [];
     const completed = items.filter((item) => item.status === "completed");
+    const picnic = this._config?.picnic_entity;
+    const picnicState = picnic && this._hass?.states?.[picnic];
+    const picnicAvailable = picnicState && !["unknown", "unavailable"].includes(picnicState.state);
     return `
       <header class="page-header">
         <span class="eyebrow">Samen geregeld</span>
         <h1>🛒 Boodschappenlijst</h1>
         <p>Voeg iets toe en vink boodschappen af terwijl je shopt.</p>
+        ${this._isParent() && picnic ? `<p>${picnicAvailable ? "Kies en keur een Picnic-product goed voordat het wordt toegevoegd." : "De ingestelde Picnic-winkelwagen is niet beschikbaar."}</p>` : ""}
       </header>
+      ${this._isParent() ? this._renderPicnicChoice() : ""}
       <form class="quick-add" data-form="todo">
         <label class="sr-only" for="fp-todo-new">Nieuw item</label>
         <ha-icon icon="mdi:plus"></ha-icon>
@@ -639,6 +677,7 @@ class FamilyPointsCard extends HTMLElement {
                         <span>${this._escape(item.summary || item.name || "")}</span>
                       </label>
                       ${item.due ? `<small><ha-icon icon="mdi:calendar"></ha-icon>${this._escape(this._formatDate(item.due))}</small>` : ""}
+                      ${this._isParent() && picnicAvailable && item.status !== "completed" ? `<button class="secondary picnic-button" data-action="send-to-picnic" data-id="${this._attr(item.uid)}" ${this._picnicChoice ? "disabled" : ""} aria-label="Kies een Picnic-product voor ${this._attr(item.summary || item.name || "boodschap")}">Picnic</button>` : ""}
                       <button class="icon-button" data-action="remove-todo" data-id="${this._attr(item.uid)}" aria-label="Verwijder ${this._attr(item.summary || "item")}">
                         <ha-icon icon="mdi:delete-outline"></ha-icon>
                       </button>
@@ -652,17 +691,45 @@ class FamilyPointsCard extends HTMLElement {
       </button>`;
   }
 
+  _renderPicnicChoice() {
+    const choice = this._picnicChoice;
+    if (!choice) return "";
+    return `
+      <section class="picnic-choice" aria-label="Picnic-product kiezen">
+        <h2>Picnic: ${this._escape(choice.summary)}</h2>
+        ${choice.loading ? "<p>Producten zoeken…</p>" : ""}
+        ${choice.message ? `<p role="status">${this._escape(choice.message)}</p>` : ""}
+        ${!choice.loading && !choice.message && !choice.products.length ? "<p>Geen producten gevonden. Pas de boodschap aan en probeer opnieuw.</p>" : ""}
+        ${choice.products.map((product) => `
+          <button type="button" class="picnic-product ${choice.selected === product.id ? "selected" : ""}"
+                  data-action="select-picnic-product" data-id="${this._attr(product.id)}"
+                  aria-pressed="${choice.selected === product.id}" ${choice.saving || choice.blocked ? "disabled" : ""}>
+            <strong>${this._escape(product.name)}</strong>
+            <span>${this._escape([product.unit, Number.isInteger(product.price) ? new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(product.price / 100) : null].filter(Boolean).join(" · "))}</span>
+          </button>`).join("")}
+        <div class="picnic-actions">
+          <button type="button" class="secondary" data-action="cancel-picnic" ${choice.saving ? "disabled" : ""}>${choice.blocked ? "Sluiten" : "Annuleren"}</button>
+          <button type="button" class="primary" data-action="approve-picnic" ${!choice.selected || choice.loading || choice.saving || choice.blocked ? "disabled" : ""}>${choice.saving ? "Toevoegen…" : "Goedkeuren en toevoegen"}</button>
+        </div>
+      </section>`;
+  }
+
   _renderAdmin() {
     const pendingTasks = this._pendingTasks();
     const pendingClaims = this._pendingClaims();
+    const completedToday = this._completedToday();
+    const canReactivate = Boolean(this._hass?.services?.familypoints?.taak_opnieuw_activeren);
+    if (!canReactivate && this._adminTab === "afgerond") this._adminTab = "wachtrij";
     const tabs = [
       ["wachtrij", "Goedkeuren & uitkeren", "mdi:check-decagram-outline", pendingTasks.length + pendingClaims.length],
+      ...(canReactivate ? [["afgerond", "Afgerond vandaag", "mdi:check-all", completedToday.length]] : []),
       ["punten", "Snelle punten", "mdi:star-plus-outline", 0],
       ["inhoud", "Taken & beloningen", "mdi:playlist-edit", 0],
       ["logboek", "Logboek", "mdi:history", 0],
     ];
     const renderers = {
       wachtrij: () => this._renderApprovalQueue(pendingTasks, pendingClaims),
+      afgerond: () => this._renderCompletedToday(completedToday),
       punten: () => this._renderQuickPoints(),
       inhoud: () => this._renderContentAdmin(),
       logboek: () => this._renderLedger(),
@@ -684,6 +751,25 @@ class FamilyPointsCard extends HTMLElement {
       </nav>
       ${renderers[this._adminTab]()}
     `;
+  }
+
+  _renderCompletedToday(tasks = this._completedToday()) {
+    return `
+      <section class="admin-section">
+        <div class="section-heading"><h2>Afgerond vandaag</h2><span class="count-pill">${tasks.length}</span></div>
+        <p>Goedgekeurde taken van vandaag. Bij opnieuw activeren blijven verdiende punten staan.</p>
+        ${tasks.length ? tasks.map((task) => `
+          <article class="claim-card completed-task">
+            <div class="item-icon"><ha-icon icon="${this._attr(task.icoon || "mdi:checkbox-marked-outline")}"></ha-icon></div>
+            <div class="item-body">
+              <h3>${this._escape(task.titel || "Taak")}</h3>
+              <p>${this._escape(this._memberName(task.uitgevoerd_door_user_id))} · ${this._escape(this._formatDate(task.afgemeld_op || task.beoordeeld_op))} · +${this._number(task.punten)} ptn</p>
+            </div>
+            <button class="secondary" data-action="reactivate-task" data-id="${this._attr(this._taskId(task))}" ${this._busy.has(`reactivate:${this._taskId(task)}`) ? "disabled" : ""}>
+              <ha-icon icon="mdi:refresh"></ha-icon>Opnieuw activeren
+            </button>
+          </article>`).join("") : this._empty("mdi:check-all", "Nog geen afgeronde taken", "Goedgekeurde taken verschijnen hier zodra ze vandaag zijn afgemeld.")}
+      </section>`;
   }
 
   _renderApprovalQueue(tasks, claims) {
@@ -837,9 +923,12 @@ class FamilyPointsCard extends HTMLElement {
       <div class="admin-workspace">
         <section class="builder-section">
           <div class="builder-heading">
-            <div><span class="eyebrow">Taken</span><h2>Nieuwe taak of taaksjabloon</h2></div>
+            <div><span class="eyebrow">Taken</span><h2>${this._editingTemplate ? "Taak instellen" : "Taken beheren"}</h2></div>
             <span class="count-pill">${templates.length}</span>
           </div>
+          ${!this._editingTemplate ? `
+          <button type="button" class="primary wide" data-action="new-template"><ha-icon icon="mdi:plus"></ha-icon>Nieuwe taak</button>
+          <div class="template-list">
           ${
             templates.length
               ? `<div class="manage-list">${templates
@@ -853,26 +942,14 @@ class FamilyPointsCard extends HTMLElement {
                       </article>`,
                   )
                   .join("")}</div>`
-              : `<div class="builder-empty"><ha-icon icon="mdi:playlist-plus"></ha-icon><span>Er zijn nog geen taken. Vul hieronder de eerste in.</span></div>`
+              : `<div class="builder-empty"><ha-icon icon="mdi:playlist-plus"></ha-icon><span>Er zijn nog geen taken.</span></div>`
           }
+          </div>` : `
           <form data-form="template" class="builder-form">
             <input type="hidden" name="template_id">
-            <div class="builder-step">
-              <span class="step-number">1</span>
-              <div class="step-content">
-                <h3>Wat moet er gebeuren?</h3>
+            <div class="template-fields">
                 <label class="plain-field"><span>Titel</span><input name="titel" required maxlength="100" placeholder="Bijvoorbeeld: Vaatwasser uitruimen"></label>
-                <label class="plain-field"><span>Beschrijving</span><textarea name="beschrijving" rows="3" placeholder="Wat hoort er bij de taak?"></textarea></label>
-                <div class="two-fields">
-                  <label class="plain-field"><span>Punten</span><input name="punten" type="number" min="0" max="10000" value="5" required></label>
-                  <label class="plain-field"><span>MDI-icoon</span><input name="icoon" placeholder="mdi:checkbox-marked-outline"></label>
-                </div>
-              </div>
-            </div>
-            <div class="builder-step">
-              <span class="step-number">2</span>
-              <div class="step-content">
-                <h3>Wie krijgt de taak?</h3>
+                <label class="plain-field"><span>Punten</span><input name="punten" type="number" min="0" max="10000" value="5" required></label>
                 <label class="plain-field"><span>Toewijzing</span>
                   <select name="toewijzingsmodus">
                     <option value="individueel">Individueel — één gezinslid</option>
@@ -891,20 +968,16 @@ class FamilyPointsCard extends HTMLElement {
                       </label>`).join("")}
                   </div>
                 </fieldset>
-              </div>
-            </div>
-            <div class="builder-step">
-              <span class="step-number">3</span>
-              <div class="step-content">
-                <h3>Wanneer en hoe?</h3>
-                <div class="two-fields">
-                  <label class="plain-field"><span>Herhaling</span>
-                    <select name="herhaling_type">
-                      <option value="eenmalig">Eenmalig</option><option value="dagelijks">Dagelijks</option><option value="wekelijks">Wekelijks</option><option value="interval">Interval</option>
-                    </select>
-                  </label>
+                <label class="plain-field"><span>Herhaling</span>
+                  <select name="herhaling_type">
+                    <option value="eenmalig">Eenmalig</option><option value="dagelijks">Dagelijks</option><option value="wekelijks">Wekelijks</option><option value="interval">Interval</option>
+                  </select>
+                </label>
+                <details class="template-options">
+                  <summary>Meer opties: beschrijving, planning en controle</summary>
+                  <label class="plain-field"><span>Beschrijving</span><textarea name="beschrijving" rows="2" placeholder="Wat hoort er bij de taak?"></textarea></label>
+                  <label class="plain-field"><span>MDI-icoon</span><input name="icoon" placeholder="mdi:checkbox-marked-outline"></label>
                   <label class="plain-field"><span>Tijd</span><input type="time" name="herhaling_tijd" value="17:00"></label>
-                </div>
                 <div class="option-stack">
                   <label><input type="checkbox" name="direct_aanmaken" checked><span><b>Nu aanmaken</b><small>Bij een eenmalige taak direct tonen bij de geselecteerde gezinsleden.</small></span></label>
                   <label><input type="checkbox" name="goedkeuring_vereist" checked><span><b>Goedkeuring vereist</b><small>Een ouder controleert de taak voordat punten worden toegekend.</small></span></label>
@@ -924,16 +997,16 @@ class FamilyPointsCard extends HTMLElement {
                   <label class="plain-field"><span>Interval (dagen)</span><input type="number" name="interval_dagen" min="1" value="3"></label>
                   <label class="plain-field"><span>Als taak verloopt</span><select name="verloop_beleid"><option value="blijft_staan">Blijft staan</option><option value="vervalt_bij_reset">Vervalt bij reset</option></select></label>
                 </div>
-              </div>
+                </details>
             </div>
-            <div class="save-status" role="status" aria-live="polite"><ha-icon icon="mdi:information-outline"></ha-icon><span>Na Opslaan blijft dit formulier gevuld en kun je dezelfde taak verder bewerken.</span></div>
+            <div class="save-status" role="status" aria-live="polite"><ha-icon icon="mdi:information-outline"></ha-icon><span>Vul de taak in en kies voor wie deze is.</span></div>
             <div class="builder-actions">
-              <button type="button" class="secondary" data-action="reset-template">Nieuwe taak</button>
+              <button type="button" class="secondary" data-action="cancel-template">Terug</button>
               <button type="button" class="primary" data-action="save-template"><ha-icon icon="mdi:content-save-outline"></ha-icon>Taak opslaan</button>
             </div>
-          </form>
+          </form>`}
         </section>
-        <section class="builder-section">
+        ${!this._editingTemplate ? `<section class="builder-section">
           <div class="builder-heading">
             <div><span class="eyebrow">Beloningen</span><h2>Beloning toevoegen</h2></div>
             <span class="count-pill">${rewards.length}</span>
@@ -973,7 +1046,7 @@ class FamilyPointsCard extends HTMLElement {
               <button type="submit" class="primary"><ha-icon icon="mdi:content-save-outline"></ha-icon>Beloning opslaan</button>
             </div>
           </form>
-        </section>
+        </section>` : ""}
       </div>`;
   }
 
@@ -1008,10 +1081,16 @@ class FamilyPointsCard extends HTMLElement {
     this.shadowRoot.addEventListener("click", (event) => this._onClick(event));
     this.shadowRoot.addEventListener("submit", (event) => this._onSubmit(event));
     this.shadowRoot.addEventListener("change", (event) => this._onChange(event));
+    this.shadowRoot.addEventListener("input", (event) => {
+      if (event.target.closest('[data-form="template"]')) {
+        this._templateChanged = true;
+        this._templateRevision += 1;
+      }
+    });
     this.shadowRoot.addEventListener("focusout", () => {
       if (!this._dirty) return;
       window.setTimeout(() => {
-        if (!this.shadowRoot.activeElement) this._render();
+        if (!this.shadowRoot.activeElement) this._renderSafely();
       }, 50);
     });
     this._bound = true;
@@ -1025,10 +1104,12 @@ class FamilyPointsCard extends HTMLElement {
     try {
       switch (action) {
         case "switch-tab":
+          if (!this._leaveTemplateEditor()) break;
           this._tab = control.dataset.tab;
           this._render();
           break;
         case "switch-admin-tab":
+          if (!this._leaveTemplateEditor()) break;
           this._adminTab = control.dataset.tab;
           this._render();
           break;
@@ -1041,6 +1122,17 @@ class FamilyPointsCard extends HTMLElement {
           break;
         case "approve-task":
           await this._service("taak_goedkeuren", { instance_id: id }, "Taak goedgekeurd.");
+          break;
+        case "reactivate-task":
+          if (this._busy.has(`reactivate:${id}`)) break;
+          this._busy.add(`reactivate:${id}`);
+          control.disabled = true;
+          try {
+            await this._service("taak_opnieuw_activeren", { instance_id: id }, "Taak opnieuw actief. Verdiende punten blijven staan.");
+          } finally {
+            this._busy.delete(`reactivate:${id}`);
+            control.disabled = false;
+          }
           break;
         case "reject-task": {
           const reason =
@@ -1075,11 +1167,35 @@ class FamilyPointsCard extends HTMLElement {
         case "remove-todo":
           await this._todoService("remove_item", { item: id });
           break;
+        case "send-to-picnic":
+          await this._searchPicnic(id);
+          break;
+        case "select-picnic-product":
+          if (this._picnicChoice?.products.some((product) => product.id === id)) {
+            this._picnicChoice.selected = id;
+            this._render();
+          }
+          break;
+        case "cancel-picnic":
+          if (!this._picnicChoice?.saving) {
+            this._picnicChoice = null;
+            this._render();
+          }
+          break;
+        case "approve-picnic":
+          await this._approvePicnic();
+          break;
         case "clear-todos":
           await this._clearTodos();
           break;
         case "edit-template":
           this._fillTemplate(id);
+          break;
+        case "new-template":
+          this._templateDraft = null;
+          this._templateChanged = false;
+          this._editingTemplate = true;
+          this._render();
           break;
         case "save-template": {
           const form = control.closest("form");
@@ -1094,9 +1210,8 @@ class FamilyPointsCard extends HTMLElement {
             "Taaksjabloon verwijderd.",
           );
           break;
-        case "reset-template":
-          this._templateDraft = null;
-          this.shadowRoot.querySelector('[data-form="template"]')?.reset();
+        case "cancel-template":
+          if (this._leaveTemplateEditor()) this._render();
           break;
         case "edit-reward":
           this._fillReward(id);
@@ -1157,6 +1272,16 @@ class FamilyPointsCard extends HTMLElement {
 
   async _onChange(event) {
     const target = event.target;
+    if (target.closest('[data-form="template"]')) {
+      this._templateChanged = true;
+      this._templateRevision += 1;
+      if (
+        target.matches('select[name="herhaling_type"]') &&
+        ["wekelijks", "interval"].includes(target.value)
+      ) {
+        target.closest("form").querySelector(".template-options").open = true;
+      }
+    }
     if (target.matches('select[name="toewijzingsmodus"]')) {
       const form = target.closest("form");
       const inputs = form?.querySelectorAll(
@@ -1273,7 +1398,7 @@ class FamilyPointsCard extends HTMLElement {
     window.setTimeout(() => {
       this._dirty = false;
       this._syncData();
-      this._render();
+      this._renderSafely();
     }, 250);
   }
 
@@ -1304,6 +1429,69 @@ class FamilyPointsCard extends HTMLElement {
       ...data,
     });
     await this._refreshTodo();
+  }
+
+  async _searchPicnic(id) {
+    if (!this._isParent()) throw new Error("Alleen een ouder kan boodschappen aan Picnic toevoegen.");
+    if (this._picnicChoice) return;
+    const entityId = this._config?.picnic_entity;
+    const state = entityId && this._hass?.states?.[entityId];
+    if (!state || ["unknown", "unavailable"].includes(state.state)) {
+      throw new Error("De ingestelde Picnic-winkelwagen is niet beschikbaar.");
+    }
+    const item = (this._todoItems || []).find((entry) => entry.uid === id && entry.status !== "completed");
+    const summary = String(item?.summary || item?.name || "").trim();
+    if (!summary) throw new Error("Deze boodschap staat niet meer op de lijst.");
+    const choice = { id, summary, loading: true, saving: false, blocked: false, products: [], selected: null, message: "" };
+    this._picnicChoice = choice;
+    this._render();
+    try {
+      const result = await this._hass.callApi("POST", "familypoints/picnic/search", { entity_id: entityId, query: summary });
+      if (this._picnicChoice !== choice) return;
+      if (!result?.config_entry_id || !Array.isArray(result.products)) throw new Error("Ongeldig antwoord van de Picnic-zoekfunctie.");
+      choice.products = result.products.filter((product) => typeof product.id === "string" && product.id && typeof product.name === "string" && product.name);
+    } catch (error) {
+      if (this._picnicChoice !== choice) return;
+      choice.message = `Zoeken mislukt: ${this._errorMessage(error)}`;
+    }
+    choice.loading = false;
+    this._render();
+  }
+
+  async _approvePicnic() {
+    const choice = this._picnicChoice;
+    if (!choice || choice.loading || choice.saving || choice.blocked) return;
+    if (!this._isParent()) throw new Error("Alleen een ouder kan boodschappen aan Picnic toevoegen.");
+    if (!choice.products.some((product) => product.id === choice.selected)) return;
+    if (!(this._todoItems || []).some((item) => item.uid === choice.id && item.status !== "completed")) {
+      choice.message = "Deze boodschap staat niet meer open. Sluit dit venster en vernieuw de lijst.";
+      choice.blocked = true;
+      this._render();
+      return;
+    }
+    choice.saving = true;
+    this._render();
+    try {
+      await this._hass.callApi("POST", "familypoints/picnic/approve", { entity_id: this._config.picnic_entity, product_id: choice.selected });
+    } catch (error) {
+      choice.saving = false;
+      choice.blocked = true;
+      choice.message = `Toevoegen niet bevestigd: ${this._errorMessage(error)}. Controleer de Picnic-winkelwagen vóór je opnieuw probeert.`;
+      this._render();
+      return;
+    }
+    try {
+      await this._todoService("update_item", { item: choice.id, status: "completed" });
+    } catch (error) {
+      choice.saving = false;
+      choice.blocked = true;
+      choice.message = `Product is toegevoegd aan Picnic, maar de boodschap kon niet worden afgevinkt: ${this._errorMessage(error)}. Vink deze handmatig af; voeg het product niet opnieuw toe.`;
+      this._render();
+      return;
+    }
+    this._picnicChoice = null;
+    this._render();
+    this._notify("Product toegevoegd aan Picnic en boodschap afgevinkt.");
   }
 
   async _clearTodos() {
@@ -1341,13 +1529,28 @@ class FamilyPointsCard extends HTMLElement {
   }
 
   async _saveTemplate(form) {
+    if (this._templateSaving) return;
+    if (!form.checkValidity()) {
+      form.querySelector(".template-options").open = true;
+      form.reportValidity();
+      return;
+    }
     const data = this._formObject(form);
+    if (!data.titel?.trim()) {
+      this._notify("Vul een titel in.", true);
+      return;
+    }
     const assigned = data.toegewezen_user_ids || [];
     const days = data.herhaling_dagen || [];
     const automaticAssignment =
       data.toewijzingsmodus === "wie_het_eerst_maalt";
     if (!automaticAssignment && !assigned.length) {
       this._notify("Kies minstens één gezinslid.", true);
+      return;
+    }
+    if (data.herhaling_type === "wekelijks" && !days.length) {
+      form.querySelector(".template-options").open = true;
+      this._notify("Kies minstens één dag voor de wekelijkse taak.", true);
       return;
     }
     const templateId =
@@ -1381,18 +1584,31 @@ class FamilyPointsCard extends HTMLElement {
         verloop_beleid: data.verloop_beleid,
       },
     };
-    this._templateDraft = {
-      ...payload,
-      direct_aanmaken: payload.direct_aanmaken,
-    };
-    await this._service(
-      "taak_sjabloon_opslaan",
-      payload,
-      payload.direct_aanmaken
-        ? "Taak en sjabloon opgeslagen."
-        : "Taaksjabloon opgeslagen.",
-    );
-    this._setFormValue(form, "template_id", templateId);
+    const revision = this._templateRevision;
+    const button = form.querySelector('[data-action="save-template"]');
+    this._templateSaving = true;
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Opslaan…";
+    }
+    try {
+      await this._service(
+        "taak_sjabloon_opslaan",
+        payload,
+        payload.direct_aanmaken
+          ? "Taak en sjabloon opgeslagen."
+          : "Taaksjabloon opgeslagen.",
+      );
+      this._templateDraft = payload;
+      this._setFormValue(form, "template_id", templateId);
+      if (revision === this._templateRevision) this._templateChanged = false;
+    } finally {
+      this._templateSaving = false;
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Taak opslaan";
+      }
+    }
   }
 
   _restoreTemplateDraft() {
@@ -1436,6 +1652,7 @@ class FamilyPointsCard extends HTMLElement {
       "verloop_beleid",
       repeat.verloop_beleid || "blijft_staan",
     );
+    this._setMultiValue(form, "herhaling_dagen", repeat.dagen || []);
     const automatic = draft.toewijzingsmodus === "wie_het_eerst_maalt";
     for (const input of form.querySelectorAll(
       'input[name="toegewezen_user_ids"]',
@@ -1473,6 +1690,10 @@ class FamilyPointsCard extends HTMLElement {
       (item) => this._templateId(item) === id,
     );
     if (!template) return;
+    this._templateDraft = null;
+    this._templateChanged = false;
+    this._editingTemplate = true;
+    this._render();
     const form = this.shadowRoot.querySelector('[data-form="template"]');
     if (!form) return;
     this._setFormValue(form, "template_id", id);
@@ -1499,8 +1720,21 @@ class FamilyPointsCard extends HTMLElement {
     for (const input of form.querySelectorAll('[name="herhaling_dagen"]')) {
       input.checked = (repeat.dagen || []).includes(input.value);
     }
-    form.closest("details")?.setAttribute("open", "");
-    form.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  _leaveTemplateEditor() {
+    if (!this._editingTemplate) return true;
+    if (this._templateSaving) {
+      this._notify("Wacht tot de taak is opgeslagen.");
+      return false;
+    }
+    if (this._templateChanged && !window.confirm("Niet-opgeslagen wijzigingen verlaten?")) {
+      return false;
+    }
+    this._editingTemplate = false;
+    this._templateChanged = false;
+    this._templateDraft = null;
+    return true;
   }
 
   _fillReward(id) {
@@ -1554,10 +1788,22 @@ class FamilyPointsCard extends HTMLElement {
   _notify(message, error = false) {
     this._toast = message;
     clearTimeout(this._toastTimer);
-    this._renderSafely();
+    const toast = this.shadowRoot.querySelector(".toast");
+    if (toast) {
+      toast.textContent = message;
+      toast.classList.add("show");
+    }
+    const status = this._editingTemplate
+      ? this.shadowRoot.querySelector('[data-form="template"] .save-status span')
+      : null;
+    if (status) status.textContent = message;
     this._toastTimer = window.setTimeout(() => {
       this._toast = "";
-      this._renderSafely();
+      const currentToast = this.shadowRoot.querySelector(".toast");
+      if (currentToast) {
+        currentToast.textContent = "";
+        currentToast.classList.remove("show");
+      }
     }, 3600);
     if (error && this._hass?.callService) {
       this._dispatch("hass-notification", { message, type: "warning" });
@@ -1725,6 +1971,7 @@ class FamilyPointsCard extends HTMLElement {
         display: flex; gap: 12px; border: 1px solid var(--divider-color);
         background: var(--card-background-color, var(--ha-card-background)); border-radius: 16px; padding: 14px;
       }
+      .completed-task { align-items: center; flex-wrap: wrap; }
       .task-card.rejected { border-color: color-mix(in srgb, var(--fp-red) 55%, var(--divider-color)); }
       .item-icon, .reward-icon, .ledger-icon {
         width: 42px; height: 42px; flex: 0 0 auto; display: grid; place-items: center;
@@ -1802,6 +2049,12 @@ class FamilyPointsCard extends HTMLElement {
       .quick-add input { min-width: 0; flex: 1; height: 48px; border: 0; outline: 0; background: transparent; color: var(--primary-text-color); }
       .todo-list { display: grid; gap: 7px; }
       .todo-item { align-items: center; min-height: 58px; padding: 9px 10px; }
+      .picnic-button { min-height: 40px; padding: 6px 9px; }
+      .picnic-choice { display: grid; gap: 8px; padding: 16px; margin: 12px 0; border: 1px solid var(--divider-color, #ddd); border-radius: 12px; }
+      .picnic-choice h2, .picnic-choice p { margin: 0; }
+      .picnic-product { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 12px; border: 1px solid var(--divider-color, #ddd); border-radius: 8px; background: var(--card-background-color, white); color: inherit; }
+      .picnic-product.selected { border: 2px solid var(--primary-color, #03a9f4); }
+      .picnic-actions { display: flex; flex-wrap: wrap; gap: 8px; }
       .todo-item.done span { text-decoration: line-through; color: var(--secondary-text-color); }
       .check-row { display: flex; align-items: center; gap: 11px; flex: 1; font-weight: 600; cursor: pointer; }
       input[type="checkbox"], input[type="radio"] { accent-color: var(--primary-color, var(--fp-accent)); }
@@ -1893,6 +2146,10 @@ class FamilyPointsCard extends HTMLElement {
       .builder-section { border: 1px solid var(--divider-color); border-radius: 18px; padding: 16px; background: var(--card-background-color, var(--ha-card-background)); }
       .builder-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
       .builder-heading h2 { margin: 0; }
+      .template-list { margin-top: 16px; }
+      .template-options { margin: 4px 0 16px; border: 1px solid var(--divider-color); border-radius: 12px; padding: 0 12px; }
+      .template-options summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; font-weight: 700; }
+      .template-options[open] summary { margin-bottom: 12px; }
       .builder-empty { min-height: 60px; display: flex; align-items: center; gap: 10px; padding: 12px 14px; margin-bottom: 14px; border: 1px dashed var(--divider-color); border-radius: 13px; color: var(--secondary-text-color); }
       .builder-form { display: block; }
       .builder-step { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; padding: 16px 0; border-top: 1px solid var(--divider-color); }
@@ -1912,17 +2169,23 @@ class FamilyPointsCard extends HTMLElement {
       .builder-form .member-picker { display: block; width: 100%; margin: 4px 0 16px; }
       .builder-form .member-picker small { display: block; margin: 4px 0 10px; }
       .member-picker-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
-      .builder-form .member-picker label { position: relative; display: block; min-width: 0; }
+      .builder-form .member-picker label {
+        display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 52px;
+        padding: 9px 11px; border: 1px solid var(--divider-color); border-radius: 12px;
+        cursor: pointer;
+      }
+      .builder-form .member-picker label:has(input:checked) {
+        color: white; background: var(--fp-accent); border-color: var(--fp-accent);
+      }
       .builder-form .member-picker input {
         position: static; width: 20px; height: 20px; opacity: 1; margin: 0;
         accent-color: var(--fp-accent); flex: 0 0 auto;
       }
       .builder-form .member-picker span {
-        min-height: 52px; display: flex; align-items: center; justify-content: flex-start; gap: 9px;
-        padding: 9px 11px; border: 1px solid var(--divider-color); border-radius: 12px; font-weight: 700; cursor: pointer;
+        min-height: 0; display: flex; align-items: center; justify-content: flex-start; gap: 7px;
+        padding: 0; border: 0; font-weight: 700;
       }
-      .builder-form .member-picker input + span { margin-top: -29px; padding-left: 41px; }
-      .builder-form .member-picker input:checked + span { color: white; background: var(--fp-accent); border-color: var(--fp-accent); }
+      .builder-form .member-picker input:checked + span { color: inherit; background: transparent; }
       .option-stack { display: grid; gap: 8px; margin: 4px 0 16px; }
       .option-stack label { display: flex; align-items: flex-start; gap: 10px; min-height: 56px; padding: 10px 12px; border: 1px solid var(--divider-color); border-radius: 12px; }
       .option-stack input { width: 20px; height: 20px; margin-top: 2px; flex: 0 0 auto; }
@@ -2004,8 +2267,514 @@ class FamilyPointsCard extends HTMLElement {
   }
 }
 
+class FamilyPointsTasksCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._hass = null;
+    this._config = {};
+    this._busy = new Set();
+    this._toast = "";
+  }
+
+  setConfig(config = {}) {
+    this._config = {
+      title: "Actieve taken",
+      max_items: 10,
+      show_waiting: true,
+      show_header: true,
+      ...config,
+    };
+    if (this._hass) this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  getCardSize() {
+    return 3;
+  }
+
+  connectedCallback() {
+    if (!this._bound) this._bind();
+    this._render();
+  }
+
+  disconnectedCallback() {
+    this._bound = false;
+  }
+
+  _bind() {
+    this.shadowRoot.addEventListener("click", (event) =>
+      this._onClick(event),
+    );
+    this.shadowRoot.addEventListener("change", (event) =>
+      this._onChange(event),
+    );
+    this._bound = true;
+  }
+
+  _snapshot() {
+    const snapshot = { members: [], task_instances: [] };
+    const states = Object.values(this._hass?.states || {});
+    for (const state of states) {
+      if (!state?.entity_id?.startsWith("sensor.familypoints_")) continue;
+      const attrs = state.attributes || {};
+      for (const candidate of [
+        attrs.familypoints_data,
+        attrs.coordinator_data,
+        attrs.data,
+      ]) {
+        if (candidate?.members) {
+          snapshot.members =
+            this._mergeCollection(snapshot.members, candidate.members);
+        }
+        if (candidate?.task_instances) {
+          snapshot.task_instances =
+            this._mergeCollection(
+              snapshot.task_instances,
+              candidate.task_instances,
+            );
+        }
+      }
+    }
+    snapshot.members = this._asList(snapshot.members);
+    snapshot.task_instances = this._asList(snapshot.task_instances);
+    return snapshot;
+  }
+
+  _mergeCollection(existing, incoming) {
+    if (Array.isArray(incoming)) {
+      const result = new Map(
+        this._asList(existing).map((item, index) => [
+          item?.instance_id ||
+            item?.ha_user_id ||
+            item?.id ||
+            index,
+          item,
+        ]),
+      );
+      incoming.forEach((item, index) => {
+        result.set(
+          item?.instance_id ||
+            item?.ha_user_id ||
+            item?.id ||
+            index,
+          item,
+        );
+      });
+      return [...result.values()];
+    }
+    if (incoming && typeof incoming === "object") {
+      return { ...this._toObject(existing), ...incoming };
+    }
+    return incoming;
+  }
+
+  _toObject(value) {
+    if (Array.isArray(value)) {
+      return Object.fromEntries(
+        value.map((item, index) => [
+          item?.instance_id ||
+            item?.ha_user_id ||
+            item?.id ||
+            index,
+          item,
+        ]),
+      );
+    }
+    return value && typeof value === "object" ? value : {};
+  }
+
+  _asList(value) {
+    if (!value) return [];
+    if (Array.isArray(value)) return value.filter(Boolean);
+    if (typeof value === "object") {
+      return Object.entries(value)
+        .map(([key, item]) =>
+          item && typeof item === "object"
+            ? {
+                ...item,
+                id: item.id || item.instance_id || key,
+              }
+            : item,
+        )
+        .filter(Boolean);
+    }
+    return [];
+  }
+
+  _activeTasks() {
+    const userId = this._hass?.user?.id;
+    const snapshot = this._snapshot();
+    return snapshot.task_instances.filter((task) => {
+      const ids = this._asList(task.toegewezen_user_ids);
+      const visible =
+        task.toegewezen_aan_user_id === userId ||
+        ids.includes(userId) ||
+        ids.length === 0 ||
+        ids.includes("all");
+      const status = task.status || "";
+      return (
+        visible &&
+        (status === "open" ||
+          (this._config.show_waiting !== false &&
+            status === "wacht_op_goedkeuring"))
+      );
+    });
+  }
+
+  _render() {
+    if (!this._hass) return;
+    const tasks = this._activeTasks();
+    const limit = Number(this._config.max_items);
+    const visibleTasks =
+      Number.isFinite(limit) && limit > 0 ? tasks.slice(0, limit) : tasks;
+    const title = this._escape(this._config.title || "Actieve taken");
+
+    this.shadowRoot.innerHTML = `
+      <style>${this._styles()}</style>
+      <ha-card aria-label="${title}">
+        ${
+          this._config.show_header !== false
+            ? `<header>
+                <div>
+                  <span class="eyebrow">FamilyPoints</span>
+                  <h2>${title}</h2>
+                </div>
+                <span class="count">${tasks.length}</span>
+              </header>`
+            : ""
+        }
+        ${
+          visibleTasks.length
+            ? `<div class="tasks">${visibleTasks
+                .map((task) => this._renderTask(task))
+                .join("")}</div>`
+            : `<div class="empty">
+                <ha-icon icon="mdi:party-popper"></ha-icon>
+                <span>Helemaal klaar!</span>
+              </div>`
+        }
+        ${tasks.length > visibleTasks.length
+          ? `<div class="remaining">Nog ${tasks.length - visibleTasks.length} taken</div>`
+          : ""}
+        <div class="toast ${this._toast ? "show" : ""}" role="status" aria-live="polite">
+          ${this._escape(this._toast)}
+        </div>
+      </ha-card>`;
+  }
+
+  _renderTask(task) {
+    const id = this._attr(task.instance_id || task.id || "");
+    const waiting = task.status === "wacht_op_goedkeuring";
+    const busy = this._busy.has(`task:${id}`);
+    const photoRequired = Boolean(task.foto_verplicht || task.fotoRequired);
+    return `
+      <article class="task ${waiting ? "waiting" : ""}">
+        <div class="icon">
+          <ha-icon icon="${this._attr(task.icoon || "mdi:checkbox-marked-circle-outline")}"></ha-icon>
+        </div>
+        <div class="copy">
+          <h3>${this._escape(task.titel || "Taak")}</h3>
+          ${
+            waiting
+              ? `<span class="status"><ha-icon icon="mdi:timer-sand"></ha-icon>Wacht op goedkeuring</span>`
+              : task.beschrijving
+                ? `<p>${this._escape(task.beschrijving)}</p>`
+                : ""
+          }
+        </div>
+        ${
+          waiting
+            ? ""
+            : `
+              <label class="camera" title="${photoRequired ? "Een foto is verplicht" : "Voeg foto toe"}">
+                <input type="file" accept="image/*" capture="environment" data-task-photo="${id}">
+                <ha-icon icon="mdi:camera-outline"></ha-icon>
+              </label>
+              <button data-action="complete-task" data-id="${id}" ${busy ? "disabled" : ""}>
+                <ha-icon icon="${busy ? "mdi:loading" : "mdi:check"}"></ha-icon>
+                ${busy ? "Bezig" : "Klaar"}
+              </button>`
+        }
+        ${
+          waiting
+            ? ""
+            : `<strong class="points">+${this._number(task.punten)} ptn</strong>`
+        }
+      </article>`;
+  }
+
+  async _onClick(event) {
+    const control = event.target.closest("[data-action]");
+    if (!control || control.disabled) return;
+    if (control.dataset.action !== "complete-task") return;
+    await this._completeTask(control.dataset.id);
+  }
+
+  _onChange(event) {
+    const target = event.target;
+    if (!target.matches("input[data-task-photo]")) return;
+    if (target.files?.[0]) {
+      target.closest("label")?.classList.add("selected");
+    }
+  }
+
+  async _completeTask(instanceId) {
+    const task = this._snapshot().task_instances.find(
+      (item) => String(item.instance_id || item.id || "") === String(instanceId),
+    );
+    const file = this.shadowRoot.querySelector(
+      `input[data-task-photo="${this._cssEscape(instanceId)}"]`,
+    )?.files?.[0];
+    if ((task?.foto_verplicht || task?.fotoRequired) && !file) {
+      this._notify("Voeg eerst een foto toe bij deze taak.", true);
+      return;
+    }
+    this._busy.add(`task:${instanceId}`);
+    this._render();
+    try {
+      let fotoUrl = task?.foto_url || null;
+      if (file) fotoUrl = await this._uploadPhoto(file, instanceId);
+      await this._hass.callService("familypoints", "taak_afmelden", {
+        instance_id: instanceId,
+        ...(fotoUrl ? { foto_url: fotoUrl } : {}),
+      });
+      this._notify("Taak afgemeld.");
+    } catch (error) {
+      this._notify(
+        error?.body?.message || error?.message || "Taak kon niet worden afgemeld.",
+        true,
+      );
+    } finally {
+      this._busy.delete(`task:${instanceId}`);
+      this._render();
+    }
+  }
+
+  async _uploadPhoto(file, instanceId) {
+    if (!file || !file.type?.startsWith("image/")) {
+      throw new Error("Kies een geldige afbeelding.");
+    }
+    const fetchWithAuth = this._hass?.fetchWithAuth;
+    if (typeof fetchWithAuth !== "function") {
+      throw new Error("Foto-upload is niet beschikbaar in deze Home Assistant-sessie.");
+    }
+    const body = new FormData();
+    body.append("file", file);
+    body.append("instance_id", instanceId);
+    const response = await fetchWithAuth("/api/familypoints/upload", {
+      method: "POST",
+      body,
+    });
+    if (!response?.ok) throw new Error("Foto-upload mislukt.");
+    const result = await response.json();
+    if (!result?.foto_url) throw new Error("Upload gaf geen foto-URL terug.");
+    return result.foto_url;
+  }
+
+  _notify(message, error = false) {
+    this._toast = message;
+    this._render();
+    window.clearTimeout?.(this._toastTimer);
+    this._toastTimer = window.setTimeout(() => {
+      this._toast = "";
+      this._render();
+    }, error ? 4000 : 2400);
+  }
+
+  _number(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : 0;
+  }
+
+  _escape(value) {
+    return String(value ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#039;");
+  }
+
+  _attr(value) {
+    return this._escape(value);
+  }
+
+  _cssEscape(value) {
+    if (window.CSS?.escape) return window.CSS.escape(String(value));
+    return String(value).replaceAll("\\", "\\\\").replaceAll('"', '\\\\"');
+  }
+
+  _styles() {
+    return `
+      :host {
+        display: block;
+        color: var(--primary-text-color);
+        font-family: var(--ha-font-family-body, Roboto, system-ui, sans-serif);
+      }
+      * { box-sizing: border-box; }
+      ha-card {
+        display: block;
+        overflow: hidden;
+        border-radius: 16px;
+        background: var(--ha-card-background, var(--card-background-color));
+        box-shadow: var(--ha-card-box-shadow, 0 2px 12px rgba(0,0,0,.08));
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 14px 10px;
+      }
+      .eyebrow {
+        display: block;
+        color: var(--secondary-text-color);
+        font-size: .68rem;
+        font-weight: 800;
+        letter-spacing: .08em;
+        text-transform: uppercase;
+      }
+      h2 { margin: 2px 0 0; font-size: 1.15rem; }
+      h3 { margin: 0; font-size: .95rem; }
+      p { margin: 3px 0 0; color: var(--secondary-text-color); font-size: .82rem; line-height: 1.35; }
+      .count {
+        min-width: 28px;
+        height: 28px;
+        display: grid;
+        place-items: center;
+        border-radius: 999px;
+        color: white;
+        background: var(--primary-color, #3b82f6);
+        font-weight: 800;
+      }
+      .tasks { display: grid; gap: 8px; padding: 0 10px 10px; }
+      .task {
+        display: grid;
+        grid-template-columns: 40px minmax(0, 1fr) auto auto;
+        align-items: center;
+        gap: 8px;
+        min-height: 62px;
+        padding: 8px;
+        border: 1px solid var(--divider-color);
+        border-radius: 13px;
+      }
+      .task.waiting { grid-template-columns: 40px minmax(0, 1fr); }
+      .icon {
+        width: 40px;
+        height: 40px;
+        display: grid;
+        place-items: center;
+        border-radius: 11px;
+        color: var(--primary-color, #3b82f6);
+        background: color-mix(in srgb, var(--primary-color, #3b82f6) 12%, transparent);
+      }
+      .task.waiting .icon { color: #d97706; background: color-mix(in srgb, #d97706 12%, transparent); }
+      .copy { min-width: 0; }
+      .status {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        margin-top: 3px;
+        color: #d97706;
+        font-size: .78rem;
+        font-weight: 700;
+      }
+      .points {
+        grid-column: 2 / -1;
+        justify-self: end;
+        color: #d97706;
+        font-size: .72rem;
+      }
+      button, .camera {
+        min-height: 42px;
+        border: 0;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        font: inherit;
+        font-weight: 800;
+      }
+      button {
+        padding: 8px 10px;
+        color: white;
+        background: #16a34a;
+        cursor: pointer;
+      }
+      button:disabled { cursor: not-allowed; opacity: .48; }
+      .camera {
+        width: 42px;
+        color: var(--primary-text-color);
+        border: 1px dashed var(--divider-color);
+        cursor: pointer;
+      }
+      .camera.selected { color: #16a34a; border-style: solid; border-color: #16a34a; }
+      .camera input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .empty {
+        min-height: 90px;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 6px;
+        color: var(--secondary-text-color);
+        font-weight: 700;
+      }
+      .remaining {
+        padding: 0 14px 12px;
+        text-align: center;
+        color: var(--secondary-text-color);
+        font-size: .78rem;
+      }
+      .toast {
+        position: absolute;
+        z-index: 20;
+        left: 50%;
+        bottom: 10px;
+        max-width: calc(100% - 20px);
+        padding: 8px 12px;
+        border-radius: 10px;
+        color: white;
+        background: #202124;
+        opacity: 0;
+        transform: translate(-50%, 8px);
+        pointer-events: none;
+        transition: .2s ease;
+        font-size: .82rem;
+        text-align: center;
+      }
+      .toast.show { opacity: 1; transform: translate(-50%, 0); }
+      @media (max-width: 420px) {
+        .task { grid-template-columns: 36px minmax(0, 1fr) 42px auto; }
+        .task.waiting { grid-template-columns: 36px minmax(0, 1fr); }
+        .icon { width: 36px; height: 36px; }
+        button { padding: 8px; }
+      }
+    `;
+  }
+}
+
 if (!customElements.get("familypoints-card")) {
   customElements.define("familypoints-card", FamilyPointsCard);
+}
+
+if (!customElements.get("familypoints-tasks-card")) {
+  customElements.define("familypoints-tasks-card", FamilyPointsTasksCard);
 }
 
 window.customCards = window.customCards || [];
@@ -2014,6 +2783,14 @@ if (!window.customCards.some((card) => card.type === "familypoints-card")) {
     type: "familypoints-card",
     name: "FamilyPoints",
     description: "Gezinstaken, punten, beloningen, boodschappen en ranglijsten",
+    preview: true,
+  });
+}
+if (!window.customCards.some((card) => card.type === "familypoints-tasks-card")) {
+  window.customCards.push({
+    type: "familypoints-tasks-card",
+    name: "FamilyPoints actieve taken",
+    description: "Actieve en wachtende taken voor het huidige gezinslid",
     preview: true,
   });
 }

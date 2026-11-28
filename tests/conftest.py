@@ -59,7 +59,7 @@ def install_homeassistant() -> None:
         return function
 
     core.HomeAssistant = HomeAssistant
-    core.Context = type("Context", (), {})
+    core.Context = SimpleNamespace
     core.callback = callback
     core.Event = SimpleNamespace
     core.ServiceCall = SimpleNamespace
@@ -80,6 +80,11 @@ def install_homeassistant() -> None:
     exceptions.ConfigEntryNotReady = ConfigEntryNotReady
 
     module("homeassistant.helpers")
+    module("homeassistant.auth")
+    module("homeassistant.auth.permissions")
+    permissions_const = module("homeassistant.auth.permissions.const")
+    permissions_const.POLICY_CONTROL = "control"
+    permissions_const.POLICY_READ = "read"
     coordinator = module("homeassistant.helpers.update_coordinator")
 
     class DataUpdateCoordinator:
@@ -163,6 +168,8 @@ def install_homeassistant() -> None:
 
     entity_platform = module("homeassistant.helpers.entity_platform")
     entity_platform.AddEntitiesCallback = Any
+    entity_registry = module("homeassistant.helpers.entity_registry")
+    entity_registry.async_get = lambda hass: None
 
     todo = module("homeassistant.components.todo")
 

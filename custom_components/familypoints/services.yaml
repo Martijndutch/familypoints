@@ -43,6 +43,17 @@ taak_afkeuren:
       selector:
         text:
 
+taak_opnieuw_activeren:
+  name: Taak opnieuw activeren
+  description: Maakt een nieuwe uitvoering van een goedgekeurde taak; verdiende punten blijven staan.
+  fields:
+    instance_id:
+      name: Afgeronde taak
+      description: ID van de goedgekeurde taak.
+      required: true
+      selector:
+        text:
+
 punten_aanpassen:
   name: Punten aanpassen
   description: Kent als ouder bonus- of strafpunten toe.

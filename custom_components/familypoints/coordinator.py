@@ -586,6 +586,53 @@ class FamilyPointsCoordinator(DataUpdateCoordinator[FamilyPointsData]):
             await self._async_commit_locked()
             return task.to_dict()
 
+    async def async_reactivate_task(
+        self, instance_id: str, actor_user_id: str | None
+    ) -> dict[str, Any]:
+        """Create a new execution without changing the approved one or its points."""
+        async with self._mutation_lock:
+            self.require_parent(actor_user_id)
+            task = self._task(instance_id)
+            if task.status != TASK_APPROVED:
+                raise HomeAssistantError(
+                    "Alleen goedgekeurde taken kunnen opnieuw worden geactiveerd"
+                )
+            template = self.model.task_templates.get(task.template_id or "")
+            if not template or not template.actief:
+                raise HomeAssistantError(
+                    "Het taaksjabloon bestaat niet meer of is niet actief"
+                )
+            assigned = [
+                user_id
+                for user_id in task.toegewezen_user_ids
+                if (member := self.model.members.get(user_id)) and member.actief
+            ]
+            if not assigned:
+                raise HomeAssistantError("Er zijn geen actieve gezinsleden voor deze taak")
+            if any(
+                item.template_id == task.template_id
+                and item.status in (TASK_OPEN, TASK_PENDING)
+                and set(item.toegewezen_user_ids).intersection(assigned)
+                for item in self.model.task_instances.values()
+            ):
+                raise HomeAssistantError(
+                    "Deze taak staat voor een deelnemer al open of wacht op goedkeuring"
+                )
+            new_task = TaskInstance(
+                instance_id=uuid4().hex,
+                template_id=task.template_id,
+                titel=task.titel,
+                beschrijving=task.beschrijving,
+                icoon=task.icoon,
+                punten=task.punten,
+                toewijzingsmodus=task.toewijzingsmodus,
+                toegewezen_user_ids=assigned,
+                aangemaakt_op=dt_util.now().isoformat(),
+            )
+            self.model.task_instances[new_task.instance_id] = new_task
+            await self._async_commit_locked()
+            return new_task.to_dict()
+
     async def async_adjust_points(
         self,
         ha_user_id: str,
