@@ -1,0 +1,49 @@
+{
+  "config": {
+    "step": {
+      "members": {
+        "title": "Gezinsleden koppelen",
+        "description": "Kies welke Home Assistant-gebruikers aan FamilyPoints deelnemen en stel hun rol en uiterlijk in."
+      },
+      "notifications": {
+        "title": "AI-beoordeling en meldingen",
+        "description": "Configureer optioneel AI-beoordeling, Companion App-diensten en herinneringstijden."
+      }
+    },
+    "error": {
+      "invalid_member": "Het geselecteerde gezinslid is niet geldig.",
+      "unknown": "Er is een onverwachte fout opgetreden."
+    },
+    "abort": {
+      "already_configured": "FamilyPoints is al geconfigureerd.",
+      "reauth_successful": "De instellingen zijn bijgewerkt."
+    }
+  },
+  "options": {
+    "step": {
+      "members": {
+        "title": "Gezinsleden koppelen",
+        "description": "Werk rollen, weergavenamen, accentkleuren en meldingsdiensten bij."
+      },
+      "notifications": {
+        "title": "AI-beoordeling en meldingen",
+        "description": "Wijzig de AI-instellingen en tijden voor herinneringen."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "points": {
+        "name": "Puntensaldo"
+      },
+      "pending_approvals": {
+        "name": "Openstaande goedkeuringen"
+      }
+    },
+    "todo": {
+      "shopping": {
+        "name": "Boodschappen"
+      }
+    }
+  }
+}

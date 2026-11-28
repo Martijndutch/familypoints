@@ -1,0 +1,241 @@
+taak_afmelden:
+  name: Taak afmelden
+  description: Meldt een taak namens de ingelogde gezinsdeelnemer af.
+  fields:
+    instance_id:
+      name: Taak
+      description: ID van de af te melden taak.
+      required: true
+      selector:
+        text:
+    foto_url:
+      name: Fotobewijs
+      description: Relatief FamilyPoints-uploadpad, indien een foto vereist is.
+      required: false
+      selector:
+        text:
+
+taak_goedkeuren:
+  name: Taak goedkeuren
+  description: Keurt als ouder een afgemelde taak goed en kent punten toe.
+  fields:
+    instance_id:
+      name: Taak
+      description: ID van de goed te keuren taak.
+      required: true
+      selector:
+        text:
+
+taak_afkeuren:
+  name: Taak afkeuren
+  description: Wijst als ouder een afgemelde taak af en zet deze terug open.
+  fields:
+    instance_id:
+      name: Taak
+      description: ID van de af te keuren taak.
+      required: true
+      selector:
+        text:
+    reden:
+      name: Reden
+      description: Optionele feedback voor het gezinslid.
+      required: false
+      selector:
+        text:
+
+punten_aanpassen:
+  name: Punten aanpassen
+  description: Kent als ouder bonus- of strafpunten toe.
+  fields:
+    ha_user_id:
+      name: Gezinslid
+      description: Home Assistant-gebruikers-ID van het gezinslid.
+      required: true
+      selector:
+        text:
+    punten:
+      name: Punten
+      description: Positief is een bonus, negatief is een straf.
+      required: true
+      selector:
+        number:
+          mode: box
+          step: 1
+    reden:
+      name: Reden
+      description: Toelichting bij de puntmutatie.
+      required: true
+      selector:
+        text:
+
+spaardoel_kiezen:
+  name: Spaardoel kiezen
+  description: Stelt een beloning in als actief spaardoel van de ingelogde deelnemer.
+  fields:
+    reward_id:
+      name: Beloning
+      description: ID van de gekozen beloning.
+      required: true
+      selector:
+        text:
+
+beloning_inwisselen:
+  name: Beloning inwisselen
+  description: Wisselt punten van de ingelogde deelnemer in voor een beloning.
+  fields:
+    reward_id:
+      name: Beloning
+      description: ID van de in te wisselen beloning.
+      required: true
+      selector:
+        text:
+
+beloning_uitkeren:
+  name: Beloning uitkeren
+  description: Markeert als ouder een ingewisselde beloning als uitgekeerd.
+  fields:
+    claim_id:
+      name: Inwisseling
+      description: ID van de inwisseling.
+      required: true
+      selector:
+        text:
+
+taak_sjabloon_opslaan:
+  name: Taaksjabloon opslaan
+  description: Maakt als ouder een taaksjabloon aan of werkt dit bij.
+  fields:
+    template_id:
+      name: Sjabloon-ID
+      description: Leeg voor een nieuw sjabloon.
+      required: false
+      selector:
+        text:
+    titel:
+      name: Titel
+      required: true
+      selector:
+        text:
+    beschrijving:
+      name: Beschrijving
+      required: false
+      selector:
+        text:
+          multiline: true
+    icoon:
+      name: Icoon
+      required: false
+      selector:
+        icon:
+    punten:
+      name: Punten
+      required: true
+      selector:
+        number:
+          min: 0
+          mode: box
+          step: 1
+    toewijzingsmodus:
+      name: Toewijzingsmodus
+      required: true
+      selector:
+        select:
+          options:
+            - individueel
+            - iedereen
+            - wie_het_eerst_maalt
+    toegewezen_user_ids:
+      name: Toegewezen gebruikers
+      required: true
+      selector:
+        text:
+          multiple: true
+    goedkeuring_vereist:
+      name: Goedkeuring vereist
+      required: false
+      selector:
+        boolean:
+    foto_verplicht:
+      name: Foto verplicht
+      required: false
+      selector:
+        boolean:
+    ai_beoordeling_actief:
+      name: AI-beoordeling
+      required: false
+      selector:
+        boolean:
+    ai_criteria:
+      name: AI-criteria
+      required: false
+      selector:
+        text:
+          multiline: true
+    herhaling:
+      name: Herhaling
+      description: Object met type, tijd, dagen, interval_dagen en verloop_beleid.
+      required: false
+      selector:
+        object:
+
+taak_sjabloon_verwijderen:
+  name: Taaksjabloon verwijderen
+  description: Deactiveert als ouder een taaksjabloon.
+  fields:
+    template_id:
+      name: Taaksjabloon
+      required: true
+      selector:
+        text:
+
+beloning_opslaan:
+  name: Beloning opslaan
+  description: Maakt als ouder een beloning aan of werkt deze bij.
+  fields:
+    reward_id:
+      name: Beloning-ID
+      description: Leeg voor een nieuwe beloning.
+      required: false
+      selector:
+        text:
+    titel:
+      name: Titel
+      required: true
+      selector:
+        text:
+    beschrijving:
+      name: Beschrijving
+      required: false
+      selector:
+        text:
+          multiline: true
+    icoon:
+      name: Icoon
+      required: false
+      selector:
+        icon:
+    kosten:
+      name: Kosten
+      required: true
+      selector:
+        number:
+          min: 0
+          mode: box
+          step: 1
+    zichtbaar_voor_user_ids:
+      name: Zichtbaar voor
+      description: Gebruikers-ID's, of 'all' voor iedereen.
+      required: false
+      selector:
+        text:
+          multiple: true
+
+beloning_verwijderen:
+  name: Beloning verwijderen
+  description: Verwijdert of deactiveert als ouder een beloning.
+  fields:
+    reward_id:
+      name: Beloning
+      required: true
+      selector:
+        text:
