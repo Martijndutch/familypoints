@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from importlib import import_module
 import inspect
 import logging
 from pathlib import Path
@@ -163,40 +162,13 @@ async def _async_setup_optional_actions(
     entry: FamilyPointsConfigEntry,
 ) -> None:
     """Load action-owned modules only when present."""
-    setups = {
-        "services": ("async_setup_services", "register_service_handlers"),
-        "notifications": ("async_setup_services", "async_setup_notifications"),
-        "upload": ("async_setup_upload_endpoint", "async_setup_upload"),
-    }
-    services_registered = False
-    for module_name, function_names in setups.items():
-        if module_name == "notifications" and services_registered:
-            continue
-        try:
-            module = import_module(f"{__package__}.{module_name}")
-            setup = next(
-                (
-                    getattr(module, function_name)
-                    for function_name in function_names
-                    if callable(getattr(module, function_name, None))
-                ),
-                None,
-            )
-            if setup is None:
-                continue
-            result = setup(hass, coordinator)
-            if inspect.isawaitable(result):
-                result = await result
-            # Calls are normally implemented as regular synchronous hooks that
-            # register an async callback for config entry unload.
-            coordinator.add_action_unsub(result if callable(result) else None)
-            if module_name in {"services", "notifications"}:
-                services_registered = True
-        except ModuleNotFoundError as err:
-            if err.name != f"{__package__}.{module_name}":
-                raise
-        except Exception:
-            _LOGGER.exception(
-                "FamilyPoints optionele module %s faalde bij setup", module_name
-            )
+    try:
+        from .notifications import async_setup_services
+
+        result = async_setup_services(hass, coordinator)
+        if inspect.isawaitable(result):
+            result = await result
+        coordinator.add_action_unsub(result if callable(result) else None)
+    except Exception:
+        _LOGGER.exception("FamilyPoints services konden niet worden ingesteld")
 
