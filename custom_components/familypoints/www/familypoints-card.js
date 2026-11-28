@@ -789,115 +789,147 @@ class FamilyPointsCard extends HTMLElement {
       (member) => member.rol === "kind" && member.actief !== false,
     );
     return `
-      <section class="admin-section">
-        <div class="section-heading"><h2>Taaksjablonen</h2><span class="count-pill">${templates.length}</span></div>
-        ${
-          templates.length
-            ? `<div class="manage-list">${templates
-                .map(
-                  (template) => `
-                    <article class="manage-row">
-                      <ha-icon icon="${this._attr(template.icoon || "mdi:checkbox-marked-outline")}"></ha-icon>
-                      <div><b>${this._escape(template.titel || "Taak")}</b><small>${this._number(template.punten)} ptn · ${this._escape(this._humanize(template.herhaling?.type || template.toewijzingsmodus || ""))}</small></div>
-                      <button class="icon-button" data-action="edit-template" data-id="${this._attr(this._templateId(template))}" aria-label="Taak bewerken"><ha-icon icon="mdi:pencil-outline"></ha-icon></button>
-                      <button class="icon-button danger-icon" data-action="delete-template" data-id="${this._attr(this._templateId(template))}" aria-label="Taak verwijderen"><ha-icon icon="mdi:delete-outline"></ha-icon></button>
-                    </article>`,
-                )
-                .join("")}</div>`
-            : `<p class="muted">Nog geen taaksjablonen. Maak hieronder de eerste aan.</p>`
-        }
-        <details class="editor" data-editor="template" open="${templates.length ? "open" : ""}">
-          <summary><ha-icon icon="mdi:playlist-plus"></ha-icon><span>Taak toevoegen of wijzigen</span></summary>
-          <form data-form="template" class="form-grid">
+      <div class="admin-workspace">
+        <section class="builder-section">
+          <div class="builder-heading">
+            <div><span class="eyebrow">Taken</span><h2>Nieuwe taak of taaksjabloon</h2></div>
+            <span class="count-pill">${templates.length}</span>
+          </div>
+          ${
+            templates.length
+              ? `<div class="manage-list">${templates
+                  .map(
+                    (template) => `
+                      <article class="manage-row">
+                        <ha-icon icon="${this._attr(template.icoon || "mdi:checkbox-marked-outline")}"></ha-icon>
+                        <div><b>${this._escape(template.titel || "Taak")}</b><small>${this._number(template.punten)} ptn · ${this._escape(this._humanize(template.herhaling?.type || template.toewijzingsmodus || ""))}</small></div>
+                        <button class="icon-button" data-action="edit-template" data-id="${this._attr(this._templateId(template))}" aria-label="Taak bewerken"><ha-icon icon="mdi:pencil-outline"></ha-icon></button>
+                        <button class="icon-button danger-icon" data-action="delete-template" data-id="${this._attr(this._templateId(template))}" aria-label="Taak verwijderen"><ha-icon icon="mdi:delete-outline"></ha-icon></button>
+                      </article>`,
+                  )
+                  .join("")}</div>`
+              : `<div class="builder-empty"><ha-icon icon="mdi:playlist-plus"></ha-icon><span>Er zijn nog geen taken. Vul hieronder de eerste in.</span></div>`
+          }
+          <form data-form="template" class="builder-form">
             <input type="hidden" name="template_id">
-            <label class="field span-2"><span>Titel</span><input name="titel" required maxlength="100"></label>
-            <label class="field"><span>MDI-icoon</span><input name="icoon" placeholder="mdi:checkbox-marked-outline"></label>
-            <label class="field"><span>Punten</span><input name="punten" type="number" min="0" max="10000" value="5" required></label>
-            <label class="field span-2"><span>Beschrijving</span><textarea name="beschrijving" rows="2"></textarea></label>
-            <label class="field"><span>Toewijzing</span>
-              <select name="toewijzingsmodus">
-                <option value="individueel">Individueel</option>
-                <option value="iedereen">Iedereen</option>
-                <option value="wie_het_eerst_maalt">Wie het eerst maalt</option>
-              </select>
-            </label>
-            <fieldset class="member-picker"><legend>Kinderen</legend>
-              <small>Individueel en Iedereen: kies kinderen. Wie het eerst maalt gebruikt automatisch alle actieve kinderen.</small>
-              ${children.map((member) => `
-                <label>
-                  <input type="checkbox" name="toegewezen_user_ids" value="${this._attr(member.ha_user_id)}">
-                  <span><ha-icon icon="mdi:account"></ha-icon>${this._escape(member.weergavenaam)}</span>
-                </label>`).join("")}
-            </fieldset>
-            <label class="check-field"><input type="checkbox" name="goedkeuring_vereist" checked><span>Goedkeuring vereist</span></label>
-            <label class="check-field"><input type="checkbox" name="direct_aanmaken" checked><span>Nu aanmaken (bij eenmalig)</span></label>
-            <label class="check-field"><input type="checkbox" name="foto_verplicht"><span>Foto verplicht</span></label>
-            <label class="check-field"><input type="checkbox" name="ai_beoordeling_actief"><span>AI-beoordeling</span></label>
-            <label class="field span-2"><span>AI-criteria</span><textarea name="ai_criteria" rows="2" placeholder="Waar moet de AI naar kijken?"></textarea></label>
-            <label class="field"><span>Herhaling</span>
-              <select name="herhaling_type">
-                <option value="eenmalig">Eenmalig</option><option value="dagelijks">Dagelijks</option><option value="wekelijks">Wekelijks</option><option value="interval">Interval</option>
-              </select>
-            </label>
-            <label class="field"><span>Tijd</span><input type="time" name="herhaling_tijd" value="17:00"></label>
-            <fieldset class="weekday-picker span-2"><legend>Dagen (bij wekelijks)</legend>
-              ${["ma", "di", "wo", "do", "vr", "za", "zo"]
-                .map((day) => {
-                  const codes = { ma: "mon", di: "tue", wo: "wed", do: "thu", vr: "fri", za: "sat", zo: "sun" };
-                  return `<label><input type="checkbox" name="herhaling_dagen" value="${codes[day]}"><span>${day}</span></label>`;
-                })
-                .join("")}
-            </fieldset>
-            <label class="field"><span>Interval (dagen)</span><input type="number" name="interval_dagen" min="1" value="3"></label>
-            <label class="field"><span>Als taak verloopt</span>
-              <select name="verloop_beleid"><option value="blijft_staan">Blijft staan</option><option value="vervalt_bij_reset">Vervalt bij reset</option></select>
-            </label>
-            <div class="form-actions span-2">
-              <button type="button" class="secondary" data-action="reset-template">Leegmaken</button>
+            <div class="builder-step">
+              <span class="step-number">1</span>
+              <div class="step-content">
+                <h3>Wat moet er gebeuren?</h3>
+                <label class="plain-field"><span>Titel</span><input name="titel" required maxlength="100" placeholder="Bijvoorbeeld: Vaatwasser uitruimen"></label>
+                <label class="plain-field"><span>Beschrijving</span><textarea name="beschrijving" rows="3" placeholder="Wat hoort er bij de taak?"></textarea></label>
+                <div class="two-fields">
+                  <label class="plain-field"><span>Punten</span><input name="punten" type="number" min="0" max="10000" value="5" required></label>
+                  <label class="plain-field"><span>MDI-icoon</span><input name="icoon" placeholder="mdi:checkbox-marked-outline"></label>
+                </div>
+              </div>
+            </div>
+            <div class="builder-step">
+              <span class="step-number">2</span>
+              <div class="step-content">
+                <h3>Wie krijgt de taak?</h3>
+                <label class="plain-field"><span>Toewijzing</span>
+                  <select name="toewijzingsmodus">
+                    <option value="individueel">Individueel — één kind</option>
+                    <option value="iedereen">Iedereen — elk geselecteerd kind</option>
+                    <option value="wie_het_eerst_maalt">Wie het eerst maalt — alle kinderen</option>
+                  </select>
+                </label>
+                <fieldset class="member-picker">
+                  <legend>Kies kinderen</legend>
+                  <small>Bij “Wie het eerst maalt” zijn alle actieve kinderen automatisch geselecteerd.</small>
+                  <div class="member-picker-grid">
+                    ${children.map((member) => `
+                      <label>
+                        <input type="checkbox" name="toegewezen_user_ids" value="${this._attr(member.ha_user_id)}">
+                        <span><ha-icon icon="mdi:account"></ha-icon>${this._escape(member.weergavenaam)}</span>
+                      </label>`).join("")}
+                  </div>
+                </fieldset>
+              </div>
+            </div>
+            <div class="builder-step">
+              <span class="step-number">3</span>
+              <div class="step-content">
+                <h3>Wanneer en hoe?</h3>
+                <div class="two-fields">
+                  <label class="plain-field"><span>Herhaling</span>
+                    <select name="herhaling_type">
+                      <option value="eenmalig">Eenmalig</option><option value="dagelijks">Dagelijks</option><option value="wekelijks">Wekelijks</option><option value="interval">Interval</option>
+                    </select>
+                  </label>
+                  <label class="plain-field"><span>Tijd</span><input type="time" name="herhaling_tijd" value="17:00"></label>
+                </div>
+                <div class="option-stack">
+                  <label><input type="checkbox" name="direct_aanmaken" checked><span><b>Nu aanmaken</b><small>Bij een eenmalige taak direct tonen bij de kinderen.</small></span></label>
+                  <label><input type="checkbox" name="goedkeuring_vereist" checked><span><b>Goedkeuring vereist</b><small>Een ouder controleert de taak voordat punten worden toegekend.</small></span></label>
+                  <label><input type="checkbox" name="foto_verplicht"><span><b>Fotobewijs verplicht</b><small>Het kind voegt vanuit de mobiele app een foto toe.</small></span></label>
+                  <label><input type="checkbox" name="ai_beoordeling_actief"><span><b>AI-beoordeling</b><small>Gebruik de geconfigureerde AI als advies bij foto’s.</small></span></label>
+                </div>
+                <label class="plain-field"><span>AI-criteria</span><textarea name="ai_criteria" rows="2" placeholder="Waar moet de AI naar kijken?"></textarea></label>
+                <fieldset class="weekday-picker"><legend>Wekelijkse dagen</legend>
+                  ${["ma", "di", "wo", "do", "vr", "za", "zo"]
+                    .map((day) => {
+                      const codes = { ma: "mon", di: "tue", wo: "wed", do: "thu", vr: "fri", za: "sat", zo: "sun" };
+                      return `<label><input type="checkbox" name="herhaling_dagen" value="${codes[day]}"><span>${day}</span></label>`;
+                    })
+                    .join("")}
+                </fieldset>
+                <div class="two-fields">
+                  <label class="plain-field"><span>Interval (dagen)</span><input type="number" name="interval_dagen" min="1" value="3"></label>
+                  <label class="plain-field"><span>Als taak verloopt</span><select name="verloop_beleid"><option value="blijft_staan">Blijft staan</option><option value="vervalt_bij_reset">Vervalt bij reset</option></select></label>
+                </div>
+              </div>
+            </div>
+            <div class="save-status" role="status" aria-live="polite"><ha-icon icon="mdi:information-outline"></ha-icon><span>Na Opslaan blijft dit formulier gevuld en kun je dezelfde taak verder bewerken.</span></div>
+            <div class="builder-actions">
+              <button type="button" class="secondary" data-action="reset-template">Nieuwe taak</button>
               <button type="submit" class="primary"><ha-icon icon="mdi:content-save-outline"></ha-icon>Taak opslaan</button>
             </div>
           </form>
-        </details>
-      </section>
-      <section class="admin-section">
-        <div class="section-heading"><h2>Beloningen</h2><span class="count-pill">${rewards.length}</span></div>
-        ${
-          rewards.length
-            ? `<div class="manage-list">${rewards
-                .map(
-                  (reward) => `
-                    <article class="manage-row">
-                      <ha-icon icon="${this._attr(reward.icoon || "mdi:gift-outline")}"></ha-icon>
-                      <div><b>${this._escape(reward.titel || "Beloning")}</b><small>${this._number(reward.kosten)} punten</small></div>
-                      <button class="icon-button" data-action="edit-reward" data-id="${this._attr(this._rewardId(reward))}" aria-label="Beloning bewerken"><ha-icon icon="mdi:pencil-outline"></ha-icon></button>
-                      <button class="icon-button danger-icon" data-action="delete-reward" data-id="${this._attr(this._rewardId(reward))}" aria-label="Beloning verwijderen"><ha-icon icon="mdi:delete-outline"></ha-icon></button>
-                    </article>`,
-                )
-                .join("")}</div>`
-            : `<p class="muted">Nog geen beloningen.</p>`
-        }
-        <details class="editor" data-editor="reward" open="${rewards.length ? "open" : ""}">
-          <summary><ha-icon icon="mdi:gift-outline"></ha-icon><span>Beloning toevoegen of wijzigen</span></summary>
-          <form data-form="reward" class="form-grid">
+        </section>
+        <section class="builder-section">
+          <div class="builder-heading">
+            <div><span class="eyebrow">Beloningen</span><h2>Beloning toevoegen</h2></div>
+            <span class="count-pill">${rewards.length}</span>
+          </div>
+          ${
+            rewards.length
+              ? `<div class="manage-list">${rewards
+                  .map(
+                    (reward) => `
+                      <article class="manage-row">
+                        <ha-icon icon="${this._attr(reward.icoon || "mdi:gift-outline")}"></ha-icon>
+                        <div><b>${this._escape(reward.titel || "Beloning")}</b><small>${this._number(reward.kosten)} punten</small></div>
+                        <button class="icon-button" data-action="edit-reward" data-id="${this._attr(this._rewardId(reward))}" aria-label="Beloning bewerken"><ha-icon icon="mdi:pencil-outline"></ha-icon></button>
+                        <button class="icon-button danger-icon" data-action="delete-reward" data-id="${this._attr(this._rewardId(reward))}" aria-label="Beloning verwijderen"><ha-icon icon="mdi:delete-outline"></ha-icon></button>
+                      </article>`,
+                  )
+                  .join("")}</div>`
+              : `<div class="builder-empty"><ha-icon icon="mdi:gift-outline"></ha-icon><span>Nog geen beloningen.</span></div>`
+          }
+          <form data-form="reward" class="builder-form compact-builder">
             <input type="hidden" name="reward_id">
-            <label class="field span-2"><span>Titel</span><input name="titel" required maxlength="100"></label>
-            <label class="field"><span>MDI-icoon</span><input name="icoon" placeholder="mdi:gift-outline"></label>
-            <label class="field"><span>Kosten</span><input name="kosten" type="number" min="1" required></label>
-            <label class="field span-2"><span>Beschrijving</span><textarea name="beschrijving" rows="2"></textarea></label>
-            <label class="field span-2"><span>Zichtbaar voor</span>
+            <label class="plain-field"><span>Titel</span><input name="titel" required maxlength="100"></label>
+            <div class="two-fields">
+              <label class="plain-field"><span>Kosten</span><input name="kosten" type="number" min="1" required></label>
+              <label class="plain-field"><span>MDI-icoon</span><input name="icoon" placeholder="mdi:gift-outline"></label>
+            </div>
+            <label class="plain-field"><span>Beschrijving</span><textarea name="beschrijving" rows="3"></textarea></label>
+            <label class="plain-field"><span>Zichtbaar voor</span>
               <select name="zichtbaar_voor_user_ids" multiple size="4">
                 <option value="all">Alle gezinsleden</option>
                 ${children.map((member) => `<option value="${this._attr(member.ha_user_id)}">${this._escape(member.weergavenaam)}</option>`).join("")}
               </select>
               <small>Niets kiezen betekent zichtbaar voor iedereen.</small>
             </label>
-            <div class="form-actions span-2">
-              <button type="button" class="secondary" data-action="reset-reward">Leegmaken</button>
+            <div class="builder-actions">
+              <button type="button" class="secondary" data-action="reset-reward">Nieuwe beloning</button>
               <button type="submit" class="primary"><ha-icon icon="mdi:content-save-outline"></ha-icon>Beloning opslaan</button>
             </div>
           </form>
-        </details>
-      </section>`;
+        </section>
+      </div>`;
   }
 
   _renderLedger() {
@@ -1800,6 +1832,51 @@ class FamilyPointsCard extends HTMLElement {
       .member-picker span { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 10px; border: 1px solid var(--divider-color); border-radius: 11px; font-weight: 700; cursor: pointer; }
       .member-picker input:checked + span { color: white; background: var(--fp-accent); border-color: var(--fp-accent); }
       .form-actions { position: relative; z-index: 1; justify-content: flex-end; margin: 4px 0 0; }
+      .admin-workspace { max-width: 920px; margin: 0 auto; display: grid; gap: 18px; }
+      .builder-section { border: 1px solid var(--divider-color); border-radius: 18px; padding: 16px; background: var(--card-background-color, var(--ha-card-background)); }
+      .builder-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+      .builder-heading h2 { margin: 0; }
+      .builder-empty { min-height: 60px; display: flex; align-items: center; gap: 10px; padding: 12px 14px; margin-bottom: 14px; border: 1px dashed var(--divider-color); border-radius: 13px; color: var(--secondary-text-color); }
+      .builder-form { display: block; }
+      .builder-step { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; padding: 16px 0; border-top: 1px solid var(--divider-color); }
+      .step-number { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: white; background: var(--fp-accent); font-weight: 800; }
+      .step-content { min-width: 0; }
+      .step-content h3 { margin: 4px 0 14px; font-size: 1.05rem; }
+      .plain-field { display: grid; gap: 6px; margin: 0 0 14px; min-width: 0; }
+      .plain-field > span { font-size: .82rem; font-weight: 700; }
+      .plain-field input, .plain-field textarea, .plain-field select {
+        display: block; width: 100%; min-width: 0; min-height: 46px; border: 1px solid var(--divider-color);
+        border-radius: 11px; padding: 10px 12px; color: var(--primary-text-color);
+        background: var(--card-background-color, var(--ha-card-background));
+      }
+      .plain-field textarea { resize: vertical; }
+      .plain-field small { color: var(--secondary-text-color); }
+      .two-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+      .builder-form .member-picker { display: block; width: 100%; margin: 4px 0 16px; }
+      .builder-form .member-picker small { display: block; margin: 4px 0 10px; }
+      .member-picker-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
+      .builder-form .member-picker label { position: relative; display: block; min-width: 0; }
+      .builder-form .member-picker input {
+        position: static; width: 20px; height: 20px; opacity: 1; margin: 0;
+        accent-color: var(--fp-accent); flex: 0 0 auto;
+      }
+      .builder-form .member-picker span {
+        min-height: 52px; display: flex; align-items: center; justify-content: flex-start; gap: 9px;
+        padding: 9px 11px; border: 1px solid var(--divider-color); border-radius: 12px; font-weight: 700; cursor: pointer;
+      }
+      .builder-form .member-picker input + span { margin-top: -29px; padding-left: 41px; }
+      .builder-form .member-picker input:checked + span { color: white; background: var(--fp-accent); border-color: var(--fp-accent); }
+      .option-stack { display: grid; gap: 8px; margin: 4px 0 16px; }
+      .option-stack label { display: flex; align-items: flex-start; gap: 10px; min-height: 56px; padding: 10px 12px; border: 1px solid var(--divider-color); border-radius: 12px; }
+      .option-stack input { width: 20px; height: 20px; margin-top: 2px; flex: 0 0 auto; }
+      .option-stack span { display: grid; gap: 2px; min-width: 0; }
+      .option-stack small { color: var(--secondary-text-color); line-height: 1.35; }
+      .builder-form .weekday-picker { padding: 2px 0 16px; }
+      .save-status { display: flex; align-items: flex-start; gap: 9px; padding: 11px 13px; border-radius: 12px; color: var(--secondary-text-color); background: var(--secondary-background-color); }
+      .save-status ha-icon { flex: 0 0 auto; color: var(--fp-accent); }
+      .builder-actions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 14px; }
+      .builder-actions button { min-width: 150px; }
+      .compact-builder { padding-top: 4px; }
       .ledger-row { align-items: center; padding: 10px 12px; }
       .ledger-icon { width: 36px; height: 36px; color: var(--fp-green); background: color-mix(in srgb, var(--fp-green) 12%, transparent); }
       .ledger-icon.negative { color: var(--fp-red); background: color-mix(in srgb, var(--fp-red) 12%, transparent); }
@@ -1842,6 +1919,13 @@ class FamilyPointsCard extends HTMLElement {
       @keyframes spin { to { transform: rotate(360deg); } }
       @media (max-width: 560px) {
         .content { padding: 12px 12px 88px; }
+        .builder-section { padding: 13px; }
+        .builder-step { grid-template-columns: 1fr; }
+        .step-number { width: 30px; height: 30px; }
+        .two-fields { grid-template-columns: 1fr; gap: 0; }
+        .member-picker-grid { grid-template-columns: 1fr 1fr; }
+        .builder-actions { flex-direction: column-reverse; }
+        .builder-actions button { width: 100%; }
         .profile { padding: 15px; }
         .task-card { padding: 12px; }
         .task-actions > button, .task-actions > label { flex: 1; }
