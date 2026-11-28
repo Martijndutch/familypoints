@@ -1753,12 +1753,13 @@ class FamilyPointsCard extends HTMLElement {
       .form-intro > ha-icon { color: var(--fp-amber); --mdc-icon-size: 34px; }
       .form-intro h2 { margin-bottom: 5px; }
       .form-intro p { margin: 0; }
-      .field { display: grid; gap: 6px; margin-bottom: 14px; }
+      .field { display: grid; align-content: start; align-self: start; gap: 6px; margin-bottom: 14px; }
       .field > span, .point-picker legend, .weekday-picker legend, .member-picker legend { font-size: .8rem; font-weight: 700; }
       .field input, .field textarea, .field select {
         width: 100%; min-height: 44px; border: 1px solid var(--divider-color); border-radius: 11px;
         padding: 10px 11px; color: var(--primary-text-color); background: var(--card-background-color, var(--ha-card-background));
       }
+      .field select:not([multiple]) { height: 44px; min-height: 44px; max-height: 44px; }
       .field textarea { resize: vertical; }
       .field small { color: var(--secondary-text-color); }
       .point-picker { display: flex; gap: 8px; padding: 0; border: 0; margin-bottom: 16px; }
@@ -1791,14 +1792,14 @@ class FamilyPointsCard extends HTMLElement {
       .weekday-picker input { position: absolute; opacity: 0; }
       .weekday-picker span { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--divider-color); border-radius: 10px; text-transform: uppercase; font-size: .75rem; font-weight: 800; }
       .weekday-picker input:checked + span { color: white; background: var(--fp-accent); border-color: var(--fp-accent); }
-      .member-picker { display: flex; flex-wrap: wrap; gap: 8px; border: 0; margin: 0 0 14px; padding: 0; }
+      .member-picker { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; border: 0; margin: 0 0 14px; padding: 0; }
       .member-picker legend, .member-picker small { width: 100%; }
       .member-picker small { color: var(--secondary-text-color); margin: -2px 0 4px; }
-      .member-picker label { flex: 1 1 120px; }
+      .member-picker label { position: relative; flex: 1 1 140px; z-index: 0; }
       .member-picker input { position: absolute; opacity: 0; }
       .member-picker span { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 10px; border: 1px solid var(--divider-color); border-radius: 11px; font-weight: 700; cursor: pointer; }
       .member-picker input:checked + span { color: white; background: var(--fp-accent); border-color: var(--fp-accent); }
-      .form-actions { justify-content: flex-end; margin: 4px 0 0; }
+      .form-actions { position: relative; z-index: 1; justify-content: flex-end; margin: 4px 0 0; }
       .ledger-row { align-items: center; padding: 10px 12px; }
       .ledger-icon { width: 36px; height: 36px; color: var(--fp-green); background: color-mix(in srgb, var(--fp-green) 12%, transparent); }
       .ledger-icon.negative { color: var(--fp-red); background: color-mix(in srgb, var(--fp-red) 12%, transparent); }
