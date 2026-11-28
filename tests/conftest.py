@@ -99,6 +99,15 @@ def install_homeassistant() -> None:
 
     coordinator.DataUpdateCoordinator = DataUpdateCoordinator
 
+    class CoordinatorEntity:
+        def __class_getitem__(cls, item: object) -> type:
+            return cls
+
+        def __init__(self, coordinator: Any) -> None:
+            self.coordinator = coordinator
+
+    coordinator.CoordinatorEntity = CoordinatorEntity
+
     util = module("homeassistant.util")
     dt = module("homeassistant.util.dt")
 
@@ -139,6 +148,12 @@ def install_homeassistant() -> None:
     storage.Store = Store
 
     module("homeassistant.components")
+    sensor = module("homeassistant.components.sensor")
+
+    class SensorEntity:
+        pass
+
+    sensor.SensorEntity = SensorEntity
     http = module("homeassistant.components.http")
 
     class HomeAssistantView:

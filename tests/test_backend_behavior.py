@@ -38,6 +38,7 @@ from familypoints.models import (
     TaskInstance,
     TaskTemplate,
 )
+from familypoints.sensor import FamilyPointsBaseSensor
 
 
 def make_coordinator(hass, **settings) -> FamilyPointsCoordinator:
@@ -215,6 +216,14 @@ class TestPointsAndRewards:
 
 
 class TestGenerationAndReset:
+    def test_frontend_snapshot_attributes_are_not_recorded(self):
+        assert {
+            "familypoints_data",
+            "coordinator_data",
+            "data",
+            "taken",
+        } <= set(FamilyPointsBaseSensor._unrecorded_attributes)
+
     def test_first_wins_template_automatically_assigns_all_active_children(
         self, hass
     ):

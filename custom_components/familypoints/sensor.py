@@ -34,6 +34,9 @@ class FamilyPointsBaseSensor(CoordinatorEntity[FamilyPointsCoordinator], SensorE
     """Common FamilyPoints sensor behavior."""
 
     _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset(
+        {"familypoints_data", "coordinator_data", "data", "taken"}
+    )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
