@@ -20,6 +20,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: Final = (Platform.SENSOR, Platform.TODO)
 CARD_URL: Final = f"/{DOMAIN}/familypoints-card.js"
+CARD_RESOURCE_URL: Final = f"{CARD_URL}?v=0.1.3"
 _CARD_FILE = Path(__file__).parent / "www" / "familypoints-card.js"
 _SETUP_KEY: Final = f"{DOMAIN}_frontend_setup"
 
@@ -149,8 +150,13 @@ async def _async_setup_frontend(hass: HomeAssistant) -> None:
             return
         collection = lovelace.resources
         await collection.async_get_info()
-        if not any(item.get("url") == CARD_URL for item in collection.async_items()):
-            await collection.async_create_item({"url": CARD_URL, "res_type": "module"})
+        if not any(
+            str(item.get("url", "")).split("?", 1)[0] == CARD_URL
+            for item in collection.async_items()
+        ):
+            await collection.async_create_item(
+                {"url": CARD_RESOURCE_URL, "res_type": "module"}
+            )
         marker["resource"] = True
     except Exception:  # A YAML Lovelace configuration is a supported fallback.
         _LOGGER.exception("Kon de FamilyPoints Lovelace-resource niet registreren")

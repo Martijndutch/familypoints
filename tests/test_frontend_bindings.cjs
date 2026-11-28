@@ -1,0 +1,73 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+class FakeShadowRoot {
+  constructor() {
+    this.activeElement = null;
+    this.listeners = new Map();
+  }
+
+  addEventListener(type, callback) {
+    const listeners = this.listeners.get(type) || [];
+    listeners.push(callback);
+    this.listeners.set(type, listeners);
+  }
+}
+
+class FakeHTMLElement {
+  constructor() {
+    this.shadowRoot = new FakeShadowRoot();
+  }
+
+  attachShadow() {
+    return this.shadowRoot;
+  }
+}
+
+let Card;
+const context = {
+  HTMLElement: FakeHTMLElement,
+  customElements: {
+    get: () => undefined,
+    define: (_name, constructor) => {
+      Card = constructor;
+    },
+  },
+  window: {
+    customCards: [],
+    setTimeout: (callback) => callback(),
+    clearTimeout: () => {},
+  },
+  fetch: async () => {},
+  FormData,
+  console,
+};
+vm.createContext(context);
+vm.runInContext(
+  fs.readFileSync("custom_components/familypoints/www/familypoints-card.js", "utf8"),
+  context,
+);
+
+const card = new Card();
+card._hass = {
+  connection: { subscribeEvents: () => () => {} },
+  states: {},
+  user: { id: "parent" },
+};
+card._renderSafely = () => {
+  if (!card._bound) card._bind();
+};
+card._subscribe = () => {};
+
+card.connectedCallback();
+card.disconnectedCallback();
+card.connectedCallback();
+
+for (const eventName of ["click", "submit", "change"]) {
+  assert.equal(
+    card.shadowRoot.listeners.get(eventName).length,
+    1,
+    `${eventName} listener was registered more than once after reconnect`,
+  );
+}

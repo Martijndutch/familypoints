@@ -54,7 +54,6 @@ class FamilyPointsCard extends HTMLElement {
       }
     }
     this._subscriptions = [];
-    this._bound = false;
   }
 
   getCardSize() {
@@ -1146,8 +1145,9 @@ class FamilyPointsCard extends HTMLElement {
     if (celebrate) this._celebrate();
     this._eventData = null;
     window.setTimeout(() => {
+      this._dirty = false;
       this._syncData();
-      this._renderSafely();
+      this._render();
     }, 250);
   }
 
