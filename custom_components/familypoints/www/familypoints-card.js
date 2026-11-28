@@ -875,14 +875,14 @@ class FamilyPointsCard extends HTMLElement {
                 <h3>Wie krijgt de taak?</h3>
                 <label class="plain-field"><span>Toewijzing</span>
                   <select name="toewijzingsmodus">
-                    <option value="individueel">Individueel — één kind</option>
-                    <option value="iedereen">Iedereen — elk geselecteerd kind</option>
-                    <option value="wie_het_eerst_maalt">Wie het eerst maalt — alle kinderen</option>
+                    <option value="individueel">Individueel — één gezinslid</option>
+                    <option value="iedereen">Iedereen — elk geselecteerd gezinslid</option>
+                    <option value="wie_het_eerst_maalt">Wie het eerst maalt — alle gezinsleden</option>
                   </select>
                 </label>
                 <fieldset class="member-picker">
-                  <legend>Kies kinderen</legend>
-                  <small>Bij “Wie het eerst maalt” zijn alle actieve kinderen automatisch geselecteerd.</small>
+                  <legend>Kies gezinsleden</legend>
+                  <small>Bij “Wie het eerst maalt” zijn alle actieve gezinsleden automatisch geselecteerd.</small>
                   <div class="member-picker-grid">
                     ${members.map((member) => `
                       <label>
@@ -906,9 +906,9 @@ class FamilyPointsCard extends HTMLElement {
                   <label class="plain-field"><span>Tijd</span><input type="time" name="herhaling_tijd" value="17:00"></label>
                 </div>
                 <div class="option-stack">
-                  <label><input type="checkbox" name="direct_aanmaken" checked><span><b>Nu aanmaken</b><small>Bij een eenmalige taak direct tonen bij de kinderen.</small></span></label>
+                  <label><input type="checkbox" name="direct_aanmaken" checked><span><b>Nu aanmaken</b><small>Bij een eenmalige taak direct tonen bij de geselecteerde gezinsleden.</small></span></label>
                   <label><input type="checkbox" name="goedkeuring_vereist" checked><span><b>Goedkeuring vereist</b><small>Een ouder controleert de taak voordat punten worden toegekend.</small></span></label>
-                  <label><input type="checkbox" name="foto_verplicht"><span><b>Fotobewijs verplicht</b><small>Het kind voegt vanuit de mobiele app een foto toe.</small></span></label>
+                  <label><input type="checkbox" name="foto_verplicht"><span><b>Fotobewijs verplicht</b><small>De deelnemer voegt vanuit de mobiele app een foto toe.</small></span></label>
                   <label><input type="checkbox" name="ai_beoordeling_actief"><span><b>AI-beoordeling</b><small>Gebruik de geconfigureerde AI als advies bij foto’s.</small></span></label>
                 </div>
                 <label class="plain-field"><span>AI-criteria</span><textarea name="ai_criteria" rows="2" placeholder="Waar moet de AI naar kijken?"></textarea></label>
@@ -1347,7 +1347,7 @@ class FamilyPointsCard extends HTMLElement {
     const automaticAssignment =
       data.toewijzingsmodus === "wie_het_eerst_maalt";
     if (!automaticAssignment && !assigned.length) {
-      this._notify("Kies minstens één kind.", true);
+      this._notify("Kies minstens één gezinslid.", true);
       return;
     }
     const templateId =
