@@ -267,6 +267,14 @@ class FamilyPointsCoordinator(DataUpdateCoordinator[FamilyPointsData]):
         self, template: TaskTemplate, now: datetime
     ) -> list[str]:
         """Create the concrete instances for one template and return their IDs."""
+        groups = self._assignment_groups(template)
+        created_ids: list[str] = []
+        for group in groups:
+            created_ids.append(self._create_task_for_group(template, group, now))
+        return created_ids
+
+    def _assignment_groups(self, template: TaskTemplate) -> list[list[str]]:
+        """Return the active assignment groups represented by a template."""
         assigned = [
             user_id
             for user_id in template.toegewezen_user_ids
@@ -280,22 +288,49 @@ class FamilyPointsCoordinator(DataUpdateCoordinator[FamilyPointsData]):
             groups = [[assigned[0]]]
         else:
             groups = [[user_id] for user_id in assigned]
-        created_ids: list[str] = []
-        for group in groups:
-            instance_id = uuid4().hex
-            self.model.task_instances[instance_id] = TaskInstance(
-                instance_id=instance_id,
-                template_id=template.template_id,
-                titel=template.titel,
-                beschrijving=template.beschrijving,
-                icoon=template.icoon,
-                punten=template.punten,
-                toewijzingsmodus=template.toewijzingsmodus,
-                toegewezen_user_ids=group,
-                aangemaakt_op=now.isoformat(),
-            )
-            created_ids.append(instance_id)
-        return created_ids
+        return groups
+
+    def _create_task_for_group(
+        self, template: TaskTemplate, group: list[str], now: datetime
+    ) -> str:
+        instance_id = uuid4().hex
+        self.model.task_instances[instance_id] = TaskInstance(
+            instance_id=instance_id,
+            template_id=template.template_id,
+            titel=template.titel,
+            beschrijving=template.beschrijving,
+            icoon=template.icoon,
+            punten=template.punten,
+            toewijzingsmodus=template.toewijzingsmodus,
+            toegewezen_user_ids=list(group),
+            aangemaakt_op=now.isoformat(),
+        )
+        return instance_id
+
+    def _sync_open_tasks_from_template(
+        self, template: TaskTemplate, now: datetime
+    ) -> bool:
+        """Apply template edits to every task that is still open."""
+        open_tasks = [
+            task
+            for task in self.model.task_instances.values()
+            if task.template_id == template.template_id and task.status == TASK_OPEN
+        ]
+        if not open_tasks:
+            return False
+        groups = self._assignment_groups(template)
+        for task, group in zip(open_tasks, groups):
+            task.titel = template.titel
+            task.beschrijving = template.beschrijving
+            task.icoon = template.icoon
+            task.punten = template.punten
+            task.toewijzingsmodus = template.toewijzingsmodus
+            task.toegewezen_user_ids = list(group)
+        for task in open_tasks[len(groups) :]:
+            self.model.task_instances.pop(task.instance_id, None)
+        for group in groups[len(open_tasks) :]:
+            self._create_task_for_group(template, group, now)
+        return True
 
     def _run_periodic(self, now: datetime) -> bool:
         changed = False
@@ -708,9 +743,15 @@ class FamilyPointsCoordinator(DataUpdateCoordinator[FamilyPointsData]):
                     "Taaksjabloon bevat ongeldige leden, geen kinderen of geen titel"
                 )
             self.model.task_templates[template_id] = template
-            if create_now and template.herhaling.type == REPEAT_ONCE and not any(
-                instance.template_id == template_id
-                for instance in self.model.task_instances.values()
+            synced = self._sync_open_tasks_from_template(template, dt_util.now())
+            if (
+                create_now
+                and template.herhaling.type == REPEAT_ONCE
+                and not synced
+                and not any(
+                    instance.template_id == template_id
+                    for instance in self.model.task_instances.values()
+                )
             ):
                 if not self._create_tasks_for_template(template, dt_util.now()):
                     raise HomeAssistantError(

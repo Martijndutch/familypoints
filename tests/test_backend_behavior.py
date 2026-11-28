@@ -278,6 +278,42 @@ class TestGenerationAndReset:
         ]
         assert groups == expected_groups
 
+    def test_open_task_is_synchronized_when_template_changes(self, hass):
+        coordinator = make_coordinator(hass)
+        coordinator.model.task_templates["shared"] = TaskTemplate(
+            "shared",
+            "Tesg",
+            toegewezen_user_ids=["child-a"],
+            toewijzingsmodus=ASSIGNMENT_INDIVIDUAL,
+        )
+        coordinator.model.task_instances["old"] = task(
+            "old",
+            titel="Tesg",
+            template_id="shared",
+            mode=ASSIGNMENT_INDIVIDUAL,
+            toegewezen_user_ids=["child-a"],
+        )
+
+        run(
+            coordinator.async_save_task_template(
+                "shared",
+                "parent",
+                {
+                    "titel": "Vuilnis",
+                    "punten": 5,
+                    "toewijzingsmodus": ASSIGNMENT_FIRST_WINS,
+                    "toegewezen_user_ids": [],
+                    "herhaling": {"type": REPEAT_ONCE, "tijd": "13:00"},
+                },
+            )
+        )
+
+        assert len(coordinator.model.task_instances) == 1
+        updated = coordinator.model.task_instances["old"]
+        assert updated.titel == "Vuilnis"
+        assert updated.toewijzingsmodus == ASSIGNMENT_FIRST_WINS
+        assert updated.toegewezen_user_ids == ["child-a", "child-b"]
+
     def test_parent_can_remove_generated_task_instance(self, hass):
         coordinator = make_coordinator(hass)
         coordinator.model.task_instances["mistake"] = task("mistake")
