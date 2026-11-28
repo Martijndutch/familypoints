@@ -44,9 +44,15 @@ const context = {
   console,
 };
 vm.createContext(context);
-vm.runInContext(
-  fs.readFileSync("custom_components/familypoints/www/familypoints-card.js", "utf8"),
-  context,
+const frontendSource = fs.readFileSync(
+  "custom_components/familypoints/www/familypoints-card.js",
+  "utf8",
+);
+vm.runInContext(frontendSource, context);
+assert.match(
+  frontendSource,
+  /<button type="button" class="primary" data-action="save-template">/,
+  "task save must bypass native form submission",
 );
 
 const card = new Card();

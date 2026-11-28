@@ -884,7 +884,7 @@ class FamilyPointsCard extends HTMLElement {
             <div class="save-status" role="status" aria-live="polite"><ha-icon icon="mdi:information-outline"></ha-icon><span>Na Opslaan blijft dit formulier gevuld en kun je dezelfde taak verder bewerken.</span></div>
             <div class="builder-actions">
               <button type="button" class="secondary" data-action="reset-template">Nieuwe taak</button>
-              <button type="submit" class="primary"><ha-icon icon="mdi:content-save-outline"></ha-icon>Taak opslaan</button>
+              <button type="button" class="primary" data-action="save-template"><ha-icon icon="mdi:content-save-outline"></ha-icon>Taak opslaan</button>
             </div>
           </form>
         </section>
@@ -1036,6 +1036,11 @@ class FamilyPointsCard extends HTMLElement {
         case "edit-template":
           this._fillTemplate(id);
           break;
+        case "save-template": {
+          const form = control.closest("form");
+          if (form) await this._saveTemplate(form);
+          break;
+        }
         case "delete-template":
           await this._confirmDelete(
             "Dit taaksjabloon verwijderen?",
