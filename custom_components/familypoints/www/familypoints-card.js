@@ -316,6 +316,25 @@ class FamilyPointsCard extends HTMLElement {
     );
   }
 
+  _openTasksToday() {
+    const today = new Date();
+    const start = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate(),
+    ).getTime();
+    const end = start + 24 * 60 * 60 * 1000;
+    return (this._data?.task_instances || []).filter((task) => {
+      const created = new Date(task.aangemaakt_op || task.created_at || 0).getTime();
+      return (
+        task.status === "open" &&
+        Number.isFinite(created) &&
+        created >= start &&
+        created < end
+      );
+    });
+  }
+
   _pendingClaims() {
     return (this._data?.reward_claims || []).filter(
       (claim) => claim.status === "aangevraagd",
@@ -668,7 +687,33 @@ class FamilyPointsCard extends HTMLElement {
   }
 
   _renderApprovalQueue(tasks, claims) {
+    const openToday = this._openTasksToday();
     return `
+      <section class="admin-section">
+        <div class="section-heading"><h2>Open taken vandaag</h2><span class="count-pill amber">${openToday.length}</span></div>
+        ${
+          openToday.length
+            ? `<div class="open-task-overview">${openToday
+                .map((task) => {
+                  const ids = this._asList(task.toegewezen_user_ids);
+                  const names = ids.length
+                    ? ids.map((id) => this._memberName(id)).join(", ")
+                    : "Elk gezinslid";
+                  return `
+                    <article class="today-task-row">
+                      <div class="today-task-icon"><ha-icon icon="${this._attr(task.icoon || "mdi:checkbox-marked-outline")}"></ha-icon></div>
+                      <div class="today-task-copy">
+                        <b>${this._escape(task.titel || "Taak")}</b>
+                        <span>${this._escape(names)}</span>
+                      </div>
+                      <strong>+${this._number(task.punten)} ptn</strong>
+                      ${task.toewijzingsmodus === "wie_het_eerst_maalt" ? `<span class="shared-chip">Gedeeld</span>` : ""}
+                    </article>`;
+                })
+                .join("")}</div>`
+            : this._empty("mdi:calendar-check-outline", "Geen open taken vandaag", "Nieuwe taken verschijnen hier zodra ze voor vandaag zijn aangemaakt.")
+        }
+      </section>
       <section class="admin-section">
         <div class="section-heading"><h2>Te beoordelen taken</h2><span class="count-pill red">${tasks.length}</span></div>
         ${
@@ -1813,6 +1858,13 @@ class FamilyPointsCard extends HTMLElement {
       .claim-card p { margin: 0; font-size: .87rem; }
       .claim-card .item-body { flex: 1; }
       .manage-list { display: grid; gap: 8px; margin-bottom: 12px; }
+      .open-task-overview { display: grid; gap: 8px; }
+      .today-task-row { display: flex; align-items: center; gap: 11px; min-height: 62px; padding: 10px 12px; border: 1px solid var(--divider-color); border-radius: 14px; background: var(--card-background-color, var(--ha-card-background)); }
+      .today-task-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; color: var(--fp-accent); background: color-mix(in srgb, var(--fp-accent) 12%, transparent); }
+      .today-task-copy { flex: 1; min-width: 0; display: grid; gap: 3px; }
+      .today-task-copy span { color: var(--secondary-text-color); font-size: .84rem; overflow-wrap: anywhere; }
+      .today-task-row strong { white-space: nowrap; color: var(--fp-amber); }
+      .shared-chip { white-space: nowrap; padding: 4px 7px; border-radius: 999px; font-size: .72rem; font-weight: 800; color: var(--fp-accent); background: color-mix(in srgb, var(--fp-accent) 12%, transparent); }
       .manage-row { align-items: center; padding: 9px 12px; }
       .manage-row > ha-icon { color: var(--fp-accent); }
       .manage-row > div { flex: 1; display: grid; }
