@@ -20,6 +20,7 @@ class FamilyPointsCard extends HTMLElement {
     this._lastDataSignature = "";
     this._dirty = false;
     this._bound = false;
+    this._templateDraft = null;
   }
 
   setConfig(config = {}) {
@@ -363,6 +364,7 @@ class FamilyPointsCard extends HTMLElement {
         <div class="toast ${this._toast ? "show" : ""}" role="status" aria-live="polite">${this._escape(this._toast)}</div>
         <div class="confetti" aria-hidden="true"></div>
       </ha-card>`;
+    this._restoreTemplateDraft();
     this._dirty = false;
   }
 
@@ -1011,6 +1013,7 @@ class FamilyPointsCard extends HTMLElement {
           );
           break;
         case "reset-template":
+          this._templateDraft = null;
           this.shadowRoot.querySelector('[data-form="template"]')?.reset();
           break;
         case "edit-reward":
@@ -1296,6 +1299,10 @@ class FamilyPointsCard extends HTMLElement {
         verloop_beleid: data.verloop_beleid,
       },
     };
+    this._templateDraft = {
+      ...payload,
+      direct_aanmaken: payload.direct_aanmaken,
+    };
     await this._service(
       "taak_sjabloon_opslaan",
       payload,
@@ -1304,6 +1311,55 @@ class FamilyPointsCard extends HTMLElement {
         : "Taaksjabloon opgeslagen.",
     );
     this._setFormValue(form, "template_id", templateId);
+  }
+
+  _restoreTemplateDraft() {
+    if (!this._templateDraft) return;
+    const form = this.shadowRoot.querySelector(
+      '[data-form="template"]',
+    );
+    if (!form) return;
+    const draft = this._templateDraft;
+    this._setFormValue(form, "template_id", draft.template_id || "");
+    for (const name of [
+      "titel",
+      "beschrijving",
+      "icoon",
+      "punten",
+      "toewijzingsmodus",
+      "ai_criteria",
+    ]) {
+      this._setFormValue(form, name, draft[name] ?? "");
+    }
+    this._setMultiValue(
+      form,
+      "toegewezen_user_ids",
+      draft.toegewezen_user_ids || [],
+    );
+    for (const name of [
+      "goedkeuring_vereist",
+      "foto_verplicht",
+      "ai_beoordeling_actief",
+      "direct_aanmaken",
+    ]) {
+      const input = form.elements.namedItem(name);
+      if (input) input.checked = Boolean(draft[name]);
+    }
+    const repeat = draft.herhaling || {};
+    this._setFormValue(form, "herhaling_type", repeat.type || "eenmalig");
+    this._setFormValue(form, "herhaling_tijd", repeat.tijd || "17:00");
+    this._setFormValue(form, "interval_dagen", repeat.interval_dagen || 1);
+    this._setFormValue(
+      form,
+      "verloop_beleid",
+      repeat.verloop_beleid || "blijft_staan",
+    );
+    const automatic = draft.toewijzingsmodus === "wie_het_eerst_maalt";
+    for (const input of form.querySelectorAll(
+      'input[name="toegewezen_user_ids"]',
+    )) {
+      input.disabled = automatic;
+    }
   }
 
   async _saveReward(form) {
