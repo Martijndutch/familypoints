@@ -828,6 +828,7 @@ class FamilyPointsCard extends HTMLElement {
                 </label>`).join("")}
             </fieldset>
             <label class="check-field"><input type="checkbox" name="goedkeuring_vereist" checked><span>Goedkeuring vereist</span></label>
+            <label class="check-field"><input type="checkbox" name="direct_aanmaken" checked><span>Nu aanmaken (bij eenmalig)</span></label>
             <label class="check-field"><input type="checkbox" name="foto_verplicht"><span>Foto verplicht</span></label>
             <label class="check-field"><input type="checkbox" name="ai_beoordeling_actief"><span>AI-beoordeling</span></label>
             <label class="field span-2"><span>AI-criteria</span><textarea name="ai_criteria" rows="2" placeholder="Waar moet de AI naar kijken?"></textarea></label>
@@ -1264,8 +1265,12 @@ class FamilyPointsCard extends HTMLElement {
       this._notify("Kies minstens één kind.", true);
       return;
     }
+    const templateId =
+      data.template_id ||
+      (globalThis.crypto?.randomUUID?.().replaceAll("-", "") ??
+        `${Date.now()}${Math.random().toString(16).slice(2)}`);
     const payload = {
-      ...(data.template_id ? { template_id: data.template_id } : {}),
+      template_id: templateId,
       titel: data.titel?.trim(),
       beschrijving: data.beschrijving?.trim() || "",
       icoon: data.icoon?.trim() || "mdi:checkbox-marked-outline",
@@ -1280,6 +1285,9 @@ class FamilyPointsCard extends HTMLElement {
       foto_verplicht: Boolean(data.foto_verplicht),
       ai_beoordeling_actief: Boolean(data.ai_beoordeling_actief),
       ai_criteria: data.ai_criteria?.trim() || "",
+      direct_aanmaken:
+        data.herhaling_type === "eenmalig" &&
+        Boolean(data.direct_aanmaken),
       herhaling: {
         type: data.herhaling_type,
         tijd: data.herhaling_tijd || "17:00",
@@ -1288,8 +1296,14 @@ class FamilyPointsCard extends HTMLElement {
         verloop_beleid: data.verloop_beleid,
       },
     };
-    await this._service("taak_sjabloon_opslaan", payload, "Taaksjabloon opgeslagen.");
-    form.reset();
+    await this._service(
+      "taak_sjabloon_opslaan",
+      payload,
+      payload.direct_aanmaken
+        ? "Taak en sjabloon opgeslagen."
+        : "Taaksjabloon opgeslagen.",
+    );
+    this._setFormValue(form, "template_id", templateId);
   }
 
   async _saveReward(form) {

@@ -90,6 +90,7 @@ SCHEMAS = {
             vol.Optional("foto_verplicht", default=False): cv.boolean,
             vol.Optional("ai_beoordeling_actief", default=False): cv.boolean,
             vol.Optional("ai_criteria", default=""): cv.string,
+            vol.Optional("direct_aanmaken", default=False): cv.boolean,
             vol.Optional("herhaling"): REPEAT_SCHEMA,
         }
     ),

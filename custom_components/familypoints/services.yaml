@@ -171,6 +171,12 @@ taak_sjabloon_opslaan:
       selector:
         text:
           multiline: true
+    direct_aanmaken:
+      name: Nu aanmaken
+      description: Maakt bij een eenmalig sjabloon direct de concrete taak aan.
+      required: false
+      selector:
+        boolean:
     herhaling:
       name: Herhaling
       description: Object met type, tijd, dagen, interval_dagen en verloop_beleid.

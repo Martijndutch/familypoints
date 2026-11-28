@@ -243,6 +243,41 @@ class TestGenerationAndReset:
 
         assert saved["toegewezen_user_ids"] == ["child-a", "child-b"]
 
+    @pytest.mark.parametrize(
+        ("mode", "expected_groups"),
+        [
+            (ASSIGNMENT_EVERYONE, [["child-a"], ["child-b"]]),
+            (ASSIGNMENT_FIRST_WINS, [["child-a", "child-b"]]),
+        ],
+    )
+    def test_one_time_template_can_create_tasks_immediately(
+        self, hass, mode, expected_groups
+    ):
+        coordinator = make_coordinator(hass)
+        run(
+            coordinator.async_save_task_template(
+                "instant",
+                "parent",
+                {
+                    "titel": "Nu doen",
+                    "punten": 5,
+                    "toewijzingsmodus": mode,
+                    "toegewezen_user_ids": (
+                        []
+                        if mode == ASSIGNMENT_FIRST_WINS
+                        else ["child-a", "child-b"]
+                    ),
+                    "herhaling": {"type": REPEAT_ONCE, "tijd": "23:59"},
+                    "direct_aanmaken": True,
+                },
+            )
+        )
+        groups = [
+            instance.toegewezen_user_ids
+            for instance in coordinator.model.task_instances.values()
+        ]
+        assert groups == expected_groups
+
     def test_parent_can_remove_generated_task_instance(self, hass):
         coordinator = make_coordinator(hass)
         coordinator.model.task_instances["mistake"] = task("mistake")
