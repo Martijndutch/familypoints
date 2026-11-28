@@ -818,12 +818,14 @@ class FamilyPointsCard extends HTMLElement {
                 <option value="wie_het_eerst_maalt">Wie het eerst maalt</option>
               </select>
             </label>
-            <label class="field"><span>Kinderen</span>
-              <select name="toegewezen_user_ids" multiple size="3" required>
-                ${children.map((member) => `<option value="${this._attr(member.ha_user_id)}">${this._escape(member.weergavenaam)}</option>`).join("")}
-              </select>
-              <small>Ctrl/Cmd of lang indrukken voor meerdere.</small>
-            </label>
+            <fieldset class="member-picker"><legend>Kinderen</legend>
+              <small>Individueel en Iedereen: kies kinderen. Wie het eerst maalt gebruikt automatisch alle actieve kinderen.</small>
+              ${children.map((member) => `
+                <label>
+                  <input type="checkbox" name="toegewezen_user_ids" value="${this._attr(member.ha_user_id)}">
+                  <span><ha-icon icon="mdi:account"></ha-icon>${this._escape(member.weergavenaam)}</span>
+                </label>`).join("")}
+            </fieldset>
             <label class="check-field"><input type="checkbox" name="goedkeuring_vereist" checked><span>Goedkeuring vereist</span></label>
             <label class="check-field"><input type="checkbox" name="foto_verplicht"><span>Foto verplicht</span></label>
             <label class="check-field"><input type="checkbox" name="ai_beoordeling_actief"><span>AI-beoordeling</span></label>
@@ -1068,6 +1070,39 @@ class FamilyPointsCard extends HTMLElement {
 
   async _onChange(event) {
     const target = event.target;
+    if (target.matches('select[name="toewijzingsmodus"]')) {
+      const form = target.closest("form");
+      const inputs = form?.querySelectorAll(
+        'input[name="toegewezen_user_ids"]',
+      );
+      const automatic = target.value === "wie_het_eerst_maalt";
+      inputs?.forEach((input) => {
+        input.disabled = automatic;
+        if (automatic) input.checked = false;
+      });
+      if (target.value === "individueel") {
+        let kept = false;
+        inputs?.forEach((input) => {
+          if (!input.checked) return;
+          if (kept) input.checked = false;
+          else kept = true;
+        });
+      }
+      return;
+    }
+    if (
+      target.matches('input[name="toegewezen_user_ids"]') &&
+      target.checked &&
+      target.closest("form")?.elements.namedItem("toewijzingsmodus")?.value ===
+        "individueel"
+    ) {
+      for (const input of target
+        .closest("form")
+        .querySelectorAll('input[name="toegewezen_user_ids"]')) {
+        if (input !== target) input.checked = false;
+      }
+      return;
+    }
     if (target.matches("input[data-task-photo]")) {
       if (target.files?.[0]) {
         const label = target.closest("label");
@@ -1222,7 +1257,9 @@ class FamilyPointsCard extends HTMLElement {
     const data = this._formObject(form);
     const assigned = data.toegewezen_user_ids || [];
     const days = data.herhaling_dagen || [];
-    if (!assigned.length) {
+    const automaticAssignment =
+      data.toewijzingsmodus === "wie_het_eerst_maalt";
+    if (!automaticAssignment && !assigned.length) {
       this._notify("Kies minstens één kind.", true);
       return;
     }
@@ -1233,7 +1270,11 @@ class FamilyPointsCard extends HTMLElement {
       icoon: data.icoon?.trim() || "mdi:checkbox-marked-outline",
       punten: Number(data.punten),
       toewijzingsmodus: data.toewijzingsmodus,
-      toegewezen_user_ids: Array.isArray(assigned) ? assigned : [assigned],
+      toegewezen_user_ids: automaticAssignment
+        ? []
+        : Array.isArray(assigned)
+          ? assigned
+          : [assigned],
       goedkeuring_vereist: Boolean(data.goedkeuring_vereist),
       foto_verplicht: Boolean(data.foto_verplicht),
       ai_beoordeling_actief: Boolean(data.ai_beoordeling_actief),
@@ -1286,6 +1327,13 @@ class FamilyPointsCard extends HTMLElement {
       this._setFormValue(form, name, template[name] ?? "");
     }
     this._setMultiValue(form, "toegewezen_user_ids", template.toegewezen_user_ids || []);
+    const automatic = template.toewijzingsmodus === "wie_het_eerst_maalt";
+    for (const input of form.querySelectorAll(
+      'input[name="toegewezen_user_ids"]',
+    )) {
+      input.disabled = automatic;
+      if (automatic) input.checked = false;
+    }
     for (const name of ["goedkeuring_vereist", "foto_verplicht", "ai_beoordeling_actief"]) {
       const input = form.elements.namedItem(name);
       if (input) input.checked = Boolean(template[name]);
@@ -1325,9 +1373,16 @@ class FamilyPointsCard extends HTMLElement {
 
   _setMultiValue(form, name, values) {
     const valuesArray = Array.isArray(values) ? values : [values];
-    const select = form.elements.namedItem(name);
-    if (!select?.options) return;
-    for (const option of select.options) option.selected = valuesArray.includes(option.value);
+    const control = form.elements.namedItem(name);
+    if (control?.options) {
+      for (const option of control.options) {
+        option.selected = valuesArray.includes(option.value);
+      }
+      return;
+    }
+    for (const input of form.querySelectorAll(`[name="${name}"]`)) {
+      input.checked = valuesArray.includes(input.value);
+    }
   }
 
   _formObject(form) {
@@ -1628,7 +1683,7 @@ class FamilyPointsCard extends HTMLElement {
       .form-intro h2 { margin-bottom: 5px; }
       .form-intro p { margin: 0; }
       .field { display: grid; gap: 6px; margin-bottom: 14px; }
-      .field > span, .point-picker legend, .weekday-picker legend { font-size: .8rem; font-weight: 700; }
+      .field > span, .point-picker legend, .weekday-picker legend, .member-picker legend { font-size: .8rem; font-weight: 700; }
       .field input, .field textarea, .field select {
         width: 100%; min-height: 44px; border: 1px solid var(--divider-color); border-radius: 11px;
         padding: 10px 11px; color: var(--primary-text-color); background: var(--card-background-color, var(--ha-card-background));
@@ -1665,6 +1720,13 @@ class FamilyPointsCard extends HTMLElement {
       .weekday-picker input { position: absolute; opacity: 0; }
       .weekday-picker span { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--divider-color); border-radius: 10px; text-transform: uppercase; font-size: .75rem; font-weight: 800; }
       .weekday-picker input:checked + span { color: white; background: var(--fp-accent); border-color: var(--fp-accent); }
+      .member-picker { display: flex; flex-wrap: wrap; gap: 8px; border: 0; margin: 0 0 14px; padding: 0; }
+      .member-picker legend, .member-picker small { width: 100%; }
+      .member-picker small { color: var(--secondary-text-color); margin: -2px 0 4px; }
+      .member-picker label { flex: 1 1 120px; }
+      .member-picker input { position: absolute; opacity: 0; }
+      .member-picker span { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 10px; border: 1px solid var(--divider-color); border-radius: 11px; font-weight: 700; cursor: pointer; }
+      .member-picker input:checked + span { color: white; background: var(--fp-accent); border-color: var(--fp-accent); }
       .form-actions { justify-content: flex-end; margin: 4px 0 0; }
       .ledger-row { align-items: center; padding: 10px 12px; }
       .ledger-icon { width: 36px; height: 36px; color: var(--fp-green); background: color-mix(in srgb, var(--fp-green) 12%, transparent); }

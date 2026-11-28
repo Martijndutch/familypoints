@@ -188,6 +188,16 @@ taak_sjabloon_verwijderen:
       selector:
         text:
 
+taak_verwijderen:
+  name: Taak verwijderen
+  description: Verwijdert als ouder één foutief aangemaakte taak zonder het sjabloon te wijzigen.
+  fields:
+    instance_id:
+      name: Taak
+      required: true
+      selector:
+        text:
+
 beloning_opslaan:
   name: Beloning opslaan
   description: Maakt als ouder een beloning aan of werkt deze bij.

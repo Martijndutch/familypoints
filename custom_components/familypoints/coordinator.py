@@ -34,6 +34,7 @@ from .const import (
     REPEAT_INTERVAL,
     REPEAT_ONCE,
     REPEAT_WEEKLY,
+    ROLE_CHILD,
     ROLE_PARENT,
     TASK_APPROVED,
     TASK_EXPIRED,
@@ -675,6 +676,12 @@ class FamilyPointsCoordinator(DataUpdateCoordinator[FamilyPointsData]):
             template_id = str(template_id or raw.get("template_id") or uuid4().hex)
             raw["template_id"] = template_id
             template = TaskTemplate.from_dict(raw, default_id=template_id)
+            if template.toewijzingsmodus == ASSIGNMENT_FIRST_WINS:
+                template.toegewezen_user_ids = [
+                    member.ha_user_id
+                    for member in self.model.members.values()
+                    if member.actief and member.rol == ROLE_CHILD
+                ]
             if (
                 template.toewijzingsmodus == ASSIGNMENT_INDIVIDUAL
                 and len(template.toegewezen_user_ids) != 1
@@ -687,9 +694,9 @@ class FamilyPointsCoordinator(DataUpdateCoordinator[FamilyPointsData]):
                 for user_id in template.toegewezen_user_ids
                 if user_id not in self.model.members
             ]
-            if invalid or not template.titel:
+            if invalid or not template.titel or not template.toegewezen_user_ids:
                 raise HomeAssistantError(
-                    "Taaksjabloon bevat ongeldige leden of geen titel"
+                    "Taaksjabloon bevat ongeldige leden, geen kinderen of geen titel"
                 )
             self.model.task_templates[template_id] = template
             await self._async_commit_locked()
@@ -705,6 +712,17 @@ class FamilyPointsCoordinator(DataUpdateCoordinator[FamilyPointsData]):
             if template is None:
                 raise HomeAssistantError(f"Onbekend taaksjabloon: {template_id}")
             template.actief = False
+            await self._async_commit_locked()
+            return True
+
+    async def async_delete_task_instance(
+        self, instance_id: str, actor_user_id: str | None
+    ) -> bool:
+        """Remove one task instance; useful for correcting an erroneous template."""
+        async with self._mutation_lock:
+            self.require_parent(actor_user_id)
+            self._task(instance_id)
+            del self.model.task_instances[instance_id]
             await self._async_commit_locked()
             return True
 
@@ -792,6 +810,7 @@ class FamilyPointsCoordinator(DataUpdateCoordinator[FamilyPointsData]):
     async_beloning_uitkeren = async_fulfill_reward
     async_taak_sjabloon_opslaan = async_save_task_template
     async_taak_sjabloon_verwijderen = async_delete_task_template
+    async_taak_verwijderen = async_delete_task_instance
     async_beloning_opslaan = async_save_reward
     async_beloning_verwijderen = async_delete_reward
 

@@ -20,7 +20,7 @@ _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: Final = (Platform.SENSOR, Platform.TODO)
 CARD_URL: Final = f"/{DOMAIN}/familypoints-card.js"
-CARD_RESOURCE_URL: Final = f"{CARD_URL}?v=0.1.4"
+CARD_RESOURCE_URL: Final = f"{CARD_URL}?v=0.1.5"
 _CARD_FILE = Path(__file__).parent / "www" / "familypoints-card.js"
 _SETUP_KEY: Final = f"{DOMAIN}_frontend_setup"
 

@@ -215,6 +215,36 @@ class TestPointsAndRewards:
 
 
 class TestGenerationAndReset:
+    def test_first_wins_template_automatically_assigns_all_active_children(
+        self, hass
+    ):
+        coordinator = make_coordinator(hass)
+        saved = run(
+            coordinator.async_save_task_template(
+                None,
+                "parent",
+                {
+                    "titel": "Tafel afruimen",
+                    "punten": 5,
+                    "toewijzingsmodus": ASSIGNMENT_FIRST_WINS,
+                    "toegewezen_user_ids": [],
+                },
+            )
+        )
+
+        assert saved["toegewezen_user_ids"] == ["child-a", "child-b"]
+
+    def test_parent_can_remove_generated_task_instance(self, hass):
+        coordinator = make_coordinator(hass)
+        coordinator.model.task_instances["mistake"] = task("mistake")
+
+        with pytest.raises(Exception, match="ouder"):
+            run(coordinator.async_delete_task_instance("mistake", "child-a"))
+        assert "mistake" in coordinator.model.task_instances
+
+        assert run(coordinator.async_delete_task_instance("mistake", "parent"))
+        assert "mistake" not in coordinator.model.task_instances
+
     @pytest.mark.parametrize(
         ("mode", "expected_groups"),
         [

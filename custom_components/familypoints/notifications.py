@@ -83,8 +83,8 @@ SCHEMAS = {
             vol.Optional("icoon", default=""): cv.string,
             vol.Required("punten"): vol.All(vol.Coerce(int), vol.Range(min=0)),
             vol.Required("toewijzingsmodus"): vol.In(ASSIGNMENT_MODES),
-            vol.Required("toegewezen_user_ids"): vol.All(
-                cv.ensure_list, [cv.string], vol.Length(min=1)
+            vol.Optional("toegewezen_user_ids", default=[]): vol.All(
+                cv.ensure_list, [cv.string]
             ),
             vol.Optional("goedkeuring_vereist", default=True): cv.boolean,
             vol.Optional("foto_verplicht", default=False): cv.boolean,
@@ -96,6 +96,7 @@ SCHEMAS = {
     "taak_sjabloon_verwijderen": vol.Schema(
         {vol.Required("template_id"): cv.string}
     ),
+    "taak_verwijderen": vol.Schema({vol.Required("instance_id"): cv.string}),
     "beloning_opslaan": vol.Schema(
         {
             vol.Optional("reward_id"): cv.string,
@@ -195,6 +196,11 @@ class FamilyPointsServices:
             self.require_parent(user_id)
             await self._method(
                 "async_delete_task_template", data["template_id"], user_id
+            )
+        elif service == "taak_verwijderen":
+            self.require_parent(user_id)
+            await self._method(
+                "async_delete_task_instance", data["instance_id"], user_id
             )
         elif service == "beloning_opslaan":
             self.require_parent(user_id)

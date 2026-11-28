@@ -140,6 +140,18 @@ def test_notify_service_schema_and_mobile_action_auth_are_enforced(hass):
     assert rejected == [(("async_approve_task", "task1", "parent"), {})]
 
 
+def test_first_wins_template_schema_allows_automatic_assignment():
+    payload = SCHEMAS["taak_sjabloon_opslaan"](
+        {
+            "titel": "Tafel afruimen",
+            "punten": 5,
+            "toewijzingsmodus": "wie_het_eerst_maalt",
+            "herhaling": {"type": "eenmalig", "tijd": "17:00"},
+        }
+    )
+    assert payload.get("toegewezen_user_ids", []) == []
+
+
 class MemoryStore:
     def __init__(self, value=None):
         self.value = value
